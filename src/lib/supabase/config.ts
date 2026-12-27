@@ -58,6 +58,10 @@ export const PROCESSING_STATES = [
 
 export type ProcessingStateValue = (typeof PROCESSING_STATES)[number];
 
+/**
+ * Browser-safe env lookup. Only reads NEXT_PUBLIC_ prefixed variables so
+ * server-only Secret env vars are never referenced in client bundles.
+ */
 export function getSupabasePublicEnv(): {
   url: string;
   anonKey: string;
@@ -72,8 +76,32 @@ export function getSupabasePublicEnv(): {
   return { url, anonKey };
 }
 
+/**
+ * Server-only env lookup (for Server Components, Server Actions, Route
+ * Handlers, and proxy.ts). Prefers non-public Secret variables (`SUPABASE_URL`,
+ * `SUPABASE_ANON_KEY`) so they never enter the browser bundle, and falls back
+ * to `NEXT_PUBLIC_SUPABASE_*` for backwards compatibility with local setups.
+ */
+export function getSupabaseServerEnv(): {
+  url: string;
+  anonKey: string;
+} | null {
+  const url = (
+    process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL
+  )?.trim();
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  )?.trim();
+
+  if (!url || !anonKey) {
+    return null;
+  }
+
+  return { url, anonKey };
+}
+
 export function isSupabaseConfigured(): boolean {
-  return getSupabasePublicEnv() !== null;
+  return getSupabaseServerEnv() !== null;
 }
 
 /**

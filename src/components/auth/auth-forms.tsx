@@ -80,7 +80,7 @@ export function LoginForm({
 
   const reasonBanner =
     !configured || reason === "unconfigured"
-      ? "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your environment before signing in."
+      ? "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in your environment before signing in."
       : reason === "session-expired"
         ? "Your session expired. Sign in again to continue to your workspace."
         : reason === "auth-link-invalid"
@@ -152,7 +152,7 @@ export function SignupForm({ configured }: { configured: boolean }) {
   return (
     <form action={action} className="space-y-4">
       {!configured ? (
-        <NoticeBanner message="Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your environment before creating an account." />
+        <NoticeBanner message="Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in your environment before creating an account." />
       ) : null}
       <FormAlert state={state} />
 

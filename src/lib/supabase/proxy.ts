@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
-  getSupabasePublicEnv,
+  getSupabaseServerEnv,
   sanitizeNextPath,
 } from "@/lib/supabase/config";
 import type { Database } from "@/lib/supabase/database.types";
@@ -36,7 +36,7 @@ export async function updateSupabaseSession(
   let response = NextResponse.next({ request });
   const { pathname, search } = request.nextUrl;
   const protectedRoute = isProtectedPath(pathname);
-  const env = getSupabasePublicEnv();
+  const env = getSupabaseServerEnv();
 
   if (!env) {
     if (protectedRoute) {
