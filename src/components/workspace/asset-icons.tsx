@@ -58,8 +58,17 @@ export const documentTypeIcons: Record<DocumentType, LucideIcon> = {
   other: File,
 };
 
-export function getAssetIcon(asset: DemoAsset): LucideIcon {
-  return asset.kind === "product"
-    ? productIcons[asset.icon]
-    : subscriptionIcons[asset.icon];
+export function AssetIcon({
+  asset,
+  className,
+}: {
+  asset: DemoAsset;
+  className?: string;
+}) {
+  if (asset.kind === "product") {
+    const Icon = productIcons[asset.icon];
+    return <Icon aria-hidden="true" className={className} />;
+  }
+  const Icon = subscriptionIcons[asset.icon];
+  return <Icon aria-hidden="true" className={className} />;
 }

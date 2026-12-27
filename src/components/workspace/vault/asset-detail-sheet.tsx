@@ -12,10 +12,9 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { IconButton, PrimaryButton, SecondaryButton } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import {
+  AssetIcon,
   documentTypeIcons,
-  getAssetIcon,
 } from "@/components/workspace/asset-icons";
 import {
   DocumentStatusBadge,
@@ -92,7 +91,6 @@ function SheetBody({
   onClose: () => void;
   router: ReturnType<typeof useRouter>;
 }) {
-  const Icon = getAssetIcon(asset);
   const isProduct = asset.kind === "product";
   const documents = isProduct
     ? getProductDocuments(asset)
@@ -124,7 +122,7 @@ function SheetBody({
       <div className="border-b border-line px-5 py-5 sm:px-6">
         <div className="flex items-start gap-3 pr-10">
           <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl border border-line bg-xtrack-primary/20 text-xtrack-orange">
-            <Icon aria-hidden="true" className="size-5" />
+            <AssetIcon asset={asset} className="size-5" />
           </span>
           <div className="min-w-0">
             <p className="xt-meta text-ink-subtle">

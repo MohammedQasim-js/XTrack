@@ -12,7 +12,7 @@ import {
 import { SecondaryButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { getAssetIcon } from "@/components/workspace/asset-icons";
+import { AssetIcon } from "@/components/workspace/asset-icons";
 import {
   EvidenceBadge,
   SubscriptionStatusBadge,
@@ -154,7 +154,6 @@ function ProductCard({
   product: DemoProduct;
   onOpen: () => void;
 }) {
-  const Icon = getAssetIcon(product);
   return (
     <button
       type="button"
@@ -164,7 +163,7 @@ function ProductCard({
     >
       <span className="flex items-start gap-3">
         <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl border border-line bg-xtrack-primary/20 text-xtrack-orange">
-          <Icon aria-hidden="true" className="size-5" />
+          <AssetIcon asset={product} className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[0.95rem] font-semibold leading-snug text-ink">
@@ -224,7 +223,6 @@ function SubscriptionCard({
   subscription: DemoSubscription;
   onOpen: () => void;
 }) {
-  const Icon = getAssetIcon(subscription);
   return (
     <button
       type="button"
@@ -234,7 +232,7 @@ function SubscriptionCard({
     >
       <span className="flex items-start gap-3">
         <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl border border-line bg-xtrack-primary/20 text-xtrack-orange">
-          <Icon aria-hidden="true" className="size-5" />
+          <AssetIcon asset={subscription} className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[0.95rem] font-semibold leading-snug text-ink">
@@ -594,7 +592,6 @@ export function VaultWorkspace() {
               </div>
               <ul className="divide-y divide-line">
                 {filteredProducts.map((product) => {
-                  const Icon = getAssetIcon(product);
                   return (
                     <li key={product.id}>
                       <button
@@ -608,7 +605,7 @@ export function VaultWorkspace() {
                       >
                         <span className="flex min-w-0 items-center gap-3">
                           <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-xtrack-primary/20 text-xtrack-orange">
-                            <Icon aria-hidden="true" className="size-4" />
+                            <AssetIcon asset={product} className="size-4" />
                           </span>
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold text-ink">
@@ -686,7 +683,6 @@ export function VaultWorkspace() {
             </div>
             <ul className="divide-y divide-line">
               {filteredSubscriptions.map((subscription) => {
-                const Icon = getAssetIcon(subscription);
                 return (
                   <li key={subscription.id}>
                     <button
@@ -700,7 +696,7 @@ export function VaultWorkspace() {
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-xtrack-primary/20 text-xtrack-orange">
-                          <Icon aria-hidden="true" className="size-4" />
+                          <AssetIcon asset={subscription} className="size-4" />
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-ink">

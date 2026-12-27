@@ -5,9 +5,8 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -19,6 +18,24 @@ import { cn } from "@/lib/utils";
 export type PreviewView = "ready" | "loading" | "error";
 
 const STORAGE_KEY = "xtrack.preview-view";
+const previewListeners = new Set<() => void>();
+
+function subscribePreviewView(listener: () => void) {
+  previewListeners.add(listener);
+  return () => {
+    previewListeners.delete(listener);
+  };
+}
+
+function getPreviewViewSnapshot(): PreviewView {
+  try {
+    const stored = window.sessionStorage.getItem(STORAGE_KEY);
+    if (isPreviewView(stored)) return stored;
+  } catch {
+    // session storage can be blocked; the default ready view still works
+  }
+  return "ready";
+}
 
 interface PreviewStateValue {
   view: PreviewView;
@@ -37,24 +54,19 @@ function isPreviewView(value: string | null): value is PreviewView {
  * only. It never touches data.
  */
 export function PreviewStateProvider({ children }: { children: ReactNode }) {
-  const [view, setViewState] = useState<PreviewView>("ready");
-
-  useEffect(() => {
-    try {
-      const stored = window.sessionStorage.getItem(STORAGE_KEY);
-      if (isPreviewView(stored)) setViewState(stored);
-    } catch {
-      //session storage can be blocked; the default ready view still works
-    }
-  }, []);
+  const view = useSyncExternalStore(
+    subscribePreviewView,
+    getPreviewViewSnapshot,
+    () => "ready" as PreviewView,
+  );
 
   const setView = useCallback((next: PreviewView) => {
-    setViewState(next);
     try {
       window.sessionStorage.setItem(STORAGE_KEY, next);
     } catch {
-      //ignore storage errors; the in-memory state is enough
+      // ignore storage errors
     }
+    previewListeners.forEach((listener) => listener());
   }, []);
 
   const value = useMemo(() => ({ view, setView }), [view, setView]);
@@ -124,12 +136,11 @@ export function WorkspaceSkeleton({ className }: { className?: string }) {
   return (
     <PageContainer
       size="wide"
-      role="status"
-      aria-live="polite"
       className={cn("py-6 sm:py-8", className)}
     >
-      <span className="sr-only">Loading workspace view</span>
-      <div aria-hidden="true">
+      <div role="status" aria-live="polite">
+        <span className="sr-only">Loading workspace view</span>
+        <div aria-hidden="true">
         <div className="xt-skeleton h-3 w-28" />
         <div className="xt-skeleton mt-4 h-8 w-full max-w-md rounded-lg" />
         <div className="xt-skeleton mt-3 h-4 w-full max-w-xl" />
@@ -170,6 +181,7 @@ export function WorkspaceSkeleton({ className }: { className?: string }) {
               </div>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </PageContainer>

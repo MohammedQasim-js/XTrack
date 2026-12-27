@@ -4,7 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { IconButton } from "@/components/ui/button";
@@ -16,36 +16,57 @@ import { appNavigation } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "xtrack.sidebar.collapsed";
+const sidebarListeners = new Set<() => void>();
+
+function subscribeSidebar(listener: () => void) {
+  sidebarListeners.add(listener);
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SIDEBAR_STORAGE_KEY) {
+      listener();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    sidebarListeners.delete(listener);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getSidebarSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setSidebarCollapsed(next: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+  } catch {
+    // storage can be blocked; keep listeners notified
+  }
+  sidebarListeners.forEach((listener) => listener());
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [lastPathname, setLastPathname] = useState(pathname);
+  const collapsed = useSyncExternalStore(
+    subscribeSidebar,
+    getSidebarSnapshot,
+    () => false,
+  );
 
-  // Read the saved sidebar state after hydration so server and client match.
-  useEffect(() => {
-    try {
-      setCollapsed(window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
-    } catch {
-      //storage can be blocked; the expanded sidebar still works
-    }
-  }, []);
-
-  // Close the mobile drawer after any navigation.
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
+  // Close the mobile drawer if navigation happened outside clicking a nav row.
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    if (mobileOpen) setMobileOpen(false);
+  }
 
   const toggleCollapsed = () => {
-    setCollapsed((previous) => {
-      const next = !previous;
-      try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        //storage can be blocked; keep the in-memory state
-      }
-      return next;
-    });
+    setSidebarCollapsed(!collapsed);
   };
 
   const activeItem = appNavigation.find((item) =>

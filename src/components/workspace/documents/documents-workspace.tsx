@@ -17,8 +17,8 @@ import { IconButton, SecondaryButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  AssetIcon,
   documentTypeIcons,
-  getAssetIcon,
 } from "@/components/workspace/asset-icons";
 import {
   DocumentStatusBadge,
@@ -80,10 +80,12 @@ function LinkedRecord({ document }: { document: DemoDocument }) {
     ? getDemoAsset(document.linkedAssetId)
     : undefined;
   if (!asset) return <span className="text-ink-subtle">Not linked</span>;
-  const Icon = getAssetIcon(asset);
   return (
     <span className="inline-flex items-center gap-2">
-      <Icon aria-hidden="true" className="size-4 shrink-0 text-xtrack-orange" />
+      <AssetIcon
+        asset={asset}
+        className="size-4 shrink-0 text-xtrack-orange"
+      />
       <span className="truncate">{asset.name}</span>
     </span>
   );
