@@ -2,14 +2,25 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { VaultItemRow } from "@/lib/supabase/database.types";
+import type {
+  CaseRow,
+  DeadlineRow,
+  VaultItemRow,
+} from "@/lib/supabase/database.types";
 import { ServiceError } from "@/server/services/errors";
 import {
   archiveVaultItemForCurrentUser,
+  confirmVaultFieldForCurrentUser,
   createVaultItemForCurrentUser,
   deleteVaultItemForCurrentUser,
   updateVaultItemForCurrentUser,
 } from "@/server/services/vault-service";
+import {
+  createCase,
+  createDeadline,
+  deleteDeadline,
+  updateDeadlineStatus,
+} from "@/server/services/workspace-records-service";
 
 export interface VaultActionResult<T = VaultItemRow> {
   ok: boolean;
@@ -35,13 +46,21 @@ function toErrorResult(error: unknown): VaultActionResult<never> {
   };
 }
 
+function revalidateVaultPaths(itemId?: string) {
+  revalidatePath("/vault");
+  revalidatePath("/overview");
+  revalidatePath("/timeline");
+  if (itemId) {
+    revalidatePath(`/vault/${itemId}`);
+  }
+}
+
 export async function createVaultItemAction(
   input: unknown,
 ): Promise<VaultActionResult> {
   try {
     const item = await createVaultItemForCurrentUser(input);
-    revalidatePath("/vault");
-    revalidatePath("/overview");
+    revalidateVaultPaths(item.id);
     return { ok: true, data: item };
   } catch (error) {
     return toErrorResult(error);
@@ -53,8 +72,20 @@ export async function updateVaultItemAction(
 ): Promise<VaultActionResult> {
   try {
     const item = await updateVaultItemForCurrentUser(input);
-    revalidatePath("/vault");
-    revalidatePath("/overview");
+    revalidateVaultPaths(item.id);
+    return { ok: true, data: item };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function confirmVaultFieldAction(input: {
+  itemId: string;
+  fieldName: string;
+}): Promise<VaultActionResult> {
+  try {
+    const item = await confirmVaultFieldForCurrentUser(input);
+    revalidateVaultPaths(item.id);
     return { ok: true, data: item };
   } catch (error) {
     return toErrorResult(error);
@@ -66,8 +97,7 @@ export async function archiveVaultItemAction(
 ): Promise<VaultActionResult> {
   try {
     const item = await archiveVaultItemForCurrentUser(id);
-    revalidatePath("/vault");
-    revalidatePath("/overview");
+    revalidateVaultPaths(item.id);
     return { ok: true, data: item };
   } catch (error) {
     return toErrorResult(error);
@@ -79,8 +109,55 @@ export async function deleteVaultItemAction(
 ): Promise<VaultActionResult<null>> {
   try {
     await deleteVaultItemForCurrentUser(id);
-    revalidatePath("/vault");
-    revalidatePath("/overview");
+    revalidateVaultPaths(id);
+    return { ok: true, data: null };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function createVaultCaseAction(
+  input: unknown,
+): Promise<VaultActionResult<CaseRow>> {
+  try {
+    const created = await createCase(input);
+    revalidateVaultPaths(created.vault_item_id);
+    return { ok: true, data: created };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function createVaultDeadlineAction(
+  input: unknown,
+): Promise<VaultActionResult<DeadlineRow>> {
+  try {
+    const created = await createDeadline(input);
+    revalidateVaultPaths(created.vault_item_id);
+    return { ok: true, data: created };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function updateDeadlineStatusAction(
+  input: unknown,
+): Promise<VaultActionResult<DeadlineRow>> {
+  try {
+    const updated = await updateDeadlineStatus(input);
+    revalidateVaultPaths(updated.vault_item_id);
+    return { ok: true, data: updated };
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export async function deleteDeadlineAction(
+  id: string,
+): Promise<VaultActionResult<null>> {
+  try {
+    await deleteDeadline(id);
+    revalidateVaultPaths();
     return { ok: true, data: null };
   } catch (error) {
     return toErrorResult(error);

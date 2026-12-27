@@ -11,8 +11,7 @@ import {
 } from "@/components/workspace/preview-state";
 import { LiveVaultWorkspace } from "@/components/workspace/vault/live-vault-workspace";
 import { getAuthenticatedUserDTO } from "@/lib/supabase/auth";
-import { listDocuments } from "@/server/services/documents-service";
-import { listVaultItems } from "@/server/services/vault-service";
+import { listVaultItemsWithEvaluations } from "@/server/services/vault-service";
 
 export const metadata: Metadata = {
   title: "My Vault",
@@ -20,18 +19,16 @@ export const metadata: Metadata = {
 
 async function VaultContent() {
   const user = await getAuthenticatedUserDTO("/vault");
-  const [items, documents] = await Promise.all([
-    listVaultItems(),
-    listDocuments(),
-  ]);
+  const { items, evaluations, documents, timezone, asOfDate } =
+    await listVaultItemsWithEvaluations();
 
   return (
     <WorkspaceStateGate>
       <PageContainer size="wide" className="py-6 sm:py-8">
         <WorkspacePageHeader
-          eyebrow="My Vault"
+          eyebrow={`My Vault · ${timezone}`}
           title="Every product and subscription, one calm record."
-          description="Create, search, filter, archive, and manage your products and subscriptions stored privately in Supabase."
+          description="Create, search, filter, sort, archive, and open detailed evidence and deterministic warranty/renewal checks."
           actions={
             <SecondaryButton href="/documents" icon={<Upload />}>
               Add a document
@@ -40,8 +37,11 @@ async function VaultContent() {
         />
         <LiveVaultWorkspace
           initialItems={items}
+          evaluations={evaluations}
           documents={documents}
           defaultCurrency={user.currency}
+          timezone={timezone}
+          asOfDate={asOfDate}
         />
       </PageContainer>
     </WorkspaceStateGate>

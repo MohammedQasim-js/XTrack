@@ -3,10 +3,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Archive,
-  CircleAlert,
+  ArrowRight,
   LayoutGrid,
   List,
-  LoaderCircle,
   Package,
   Pencil,
   Plus,
@@ -15,8 +14,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition } from "react";
 
 import {
   archiveVaultItemAction,
@@ -32,21 +32,37 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { TextField } from "@/components/ui/text-field";
 import {
   FilterSelect,
   SearchField,
   SegmentedPills,
   type FilterOption,
 } from "@/components/workspace/controls";
+import {
+  ActionReadinessBadge,
+  CanonicalEvidenceBadge,
+  SubscriptionRenewalBadge,
+  WarrantyPeriodBadge,
+} from "@/components/workspace/rules-badges";
+import {
+  createEmptyVaultForm,
+  VaultItemEditorDialog,
+  vaultRowToForm,
+  type VaultItemFormValues,
+} from "@/components/workspace/vault/vault-item-editor";
+import { formatCurrency } from "@/lib/format";
+import {
+  BILLING_CYCLE_LABELS,
+  formatDateForDisplay,
+  WARRANTY_START_RULE_LABELS,
+  type EvaluatedVaultItem,
+} from "@/lib/rules";
 import type {
-  BillingCycleValue,
   DocumentRow,
   VaultItemRow,
   VaultItemStatus,
   VaultItemType,
 } from "@/lib/supabase/database.types";
-import { formatCurrency, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { StatusTone } from "@/types";
 
@@ -62,21 +78,22 @@ const STATUS_META: Record<VaultItemStatus, { label: string; tone: StatusTone }> 
   archived: { label: "Archived", tone: "neutral" },
 };
 
-const BILLING_LABELS: Record<BillingCycleValue, string> = {
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-  yearly: "Yearly",
-};
-
 const statusOptions: FilterOption[] = [
-  { value: "all", label: "All active states" },
+  { value: "all", label: "All non-archived" },
   { value: "active", label: "Active" },
   { value: "expiring", label: "Expiring soon" },
   { value: "expired", label: "Expired" },
   { value: "unconfirmed", label: "Unconfirmed" },
   { value: "canceled", label: "Canceled" },
   { value: "archived", label: "Archived" },
+];
+
+const readinessOptions: FilterOption[] = [
+  { value: "all", label: "All readiness states" },
+  { value: "ACTION REQUIRED", label: "ACTION REQUIRED" },
+  { value: "NEEDS REVIEW", label: "NEEDS REVIEW" },
+  { value: "MISSING INFORMATION", label: "MISSING INFORMATION" },
+  { value: "VERIFIED", label: "VERIFIED" },
 ];
 
 const sortOptions: FilterOption[] = [
@@ -86,71 +103,20 @@ const sortOptions: FilterOption[] = [
   { value: "date-asc", label: "Soonest expiry / renewal" },
 ];
 
-interface ItemFormValues {
-  id?: string;
-  itemType: VaultItemType;
-  name: string;
-  merchant: string;
-  category: string;
-  amount: string;
-  currency: string;
-  purchaseDate: string;
-  warrantyDurationMonths: string;
-  warrantyExpiryDate: string;
-  billingCycle: string;
-  nextRenewalDate: string;
-  status: VaultItemStatus;
-  documentId: string;
-}
-
-function emptyForm(itemType: VaultItemType, defaultCurrency: string): ItemFormValues {
-  return {
-    itemType,
-    name: "",
-    merchant: "",
-    category: "",
-    amount: "",
-    currency: defaultCurrency,
-    purchaseDate: "",
-    warrantyDurationMonths: "",
-    warrantyExpiryDate: "",
-    billingCycle: itemType === "subscription" ? "monthly" : "",
-    nextRenewalDate: "",
-    status: "active",
-    documentId: "",
-  };
-}
-
-function rowToForm(row: VaultItemRow): ItemFormValues {
-  return {
-    id: row.id,
-    itemType: row.item_type,
-    name: row.name,
-    merchant: row.merchant ?? "",
-    category: row.category ?? "",
-    amount: row.amount !== null ? String(row.amount) : "",
-    currency: row.currency,
-    purchaseDate: row.purchase_date ?? "",
-    warrantyDurationMonths:
-      row.warranty_duration_months !== null
-        ? String(row.warranty_duration_months)
-        : "",
-    warrantyExpiryDate: row.warranty_expiry_date ?? "",
-    billingCycle: row.billing_cycle ?? "",
-    nextRenewalDate: row.next_renewal_date ?? "",
-    status: row.status,
-    documentId: row.document_id ?? "",
-  };
-}
-
 export function LiveVaultWorkspace({
   initialItems,
+  evaluations,
   documents,
   defaultCurrency,
+  timezone,
+  asOfDate,
 }: {
   initialItems: VaultItemRow[];
+  evaluations: Record<string, EvaluatedVaultItem>;
   documents: DocumentRow[];
   defaultCurrency: string;
+  timezone: string;
+  asOfDate: string;
 }) {
   const router = useRouter();
   const [items, setItems] = useState<VaultItemRow[]>(initialItems);
@@ -158,11 +124,12 @@ export function LiveVaultWorkspace({
   const [view, setView] = useState<VaultView>("grid");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [readinessFilter, setReadinessFilter] = useState("all");
   const [sort, setSort] = useState("newest");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [form, setForm] = useState<ItemFormValues>(() =>
-    emptyForm("product", defaultCurrency),
+  const [editorInitial, setEditorInitial] = useState<VaultItemFormValues>(() =>
+    createEmptyVaultForm("product", defaultCurrency),
   );
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<VaultItemRow | null>(null);
@@ -174,7 +141,6 @@ export function LiveVaultWorkspace({
   );
 
   const normalizedQuery = query.trim().toLowerCase();
-
   const productCount = items.filter(
     (i) => i.item_type === "product" && i.status !== "archived",
   ).length;
@@ -190,6 +156,10 @@ export function LiveVaultWorkspace({
       } else if (item.status !== statusFilter) {
         return false;
       }
+      if (readinessFilter !== "all") {
+        const ev = evaluations[item.id];
+        if (!ev || ev.readiness.label !== readinessFilter) return false;
+      }
       if (!normalizedQuery) return true;
       return [item.name, item.merchant ?? "", item.category ?? ""].some((v) =>
         v.toLowerCase().includes(normalizedQuery),
@@ -204,11 +174,17 @@ export function LiveVaultWorkspace({
         return copy.sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1));
       case "date-asc":
         return copy.sort((a, b) => {
+          const evA = evaluations[a.id];
+          const evB = evaluations[b.id];
           const da =
-            (tab === "product" ? a.warranty_expiry_date : a.next_renewal_date) ??
+            (tab === "product"
+              ? (evA?.warranty?.expiryDate ?? a.warranty_expiry_date)
+              : (evA?.subscription?.nextRenewalDate ?? a.next_renewal_date)) ??
             "9999";
           const db =
-            (tab === "product" ? b.warranty_expiry_date : b.next_renewal_date) ??
+            (tab === "product"
+              ? (evB?.warranty?.expiryDate ?? b.warranty_expiry_date)
+              : (evB?.subscription?.nextRenewalDate ?? b.next_renewal_date)) ??
             "9999";
           return da.localeCompare(db);
         });
@@ -216,48 +192,31 @@ export function LiveVaultWorkspace({
       default:
         return copy.sort((a, b) => b.created_at.localeCompare(a.created_at));
     }
-  }, [items, normalizedQuery, sort, statusFilter, tab]);
+  }, [evaluations, items, normalizedQuery, readinessFilter, sort, statusFilter, tab]);
 
   const selected =
     selectedId !== null
       ? (items.find((item) => item.id === selectedId) ?? null)
       : null;
+  const selectedEval = selected ? evaluations[selected.id] : undefined;
 
   const openCreate = (itemType: VaultItemType) => {
-    setForm(emptyForm(itemType, defaultCurrency));
+    setEditorInitial(createEmptyVaultForm(itemType, defaultCurrency));
     setFormError(null);
     setEditorOpen(true);
   };
 
   const openEdit = (item: VaultItemRow) => {
-    setForm(rowToForm(item));
+    setEditorInitial(vaultRowToForm(item));
     setFormError(null);
     setEditorOpen(true);
   };
 
-  const handleSave = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSave = (payload: Record<string, unknown>) => {
     setFormError(null);
-
-    const payload = {
-      ...(form.id ? { id: form.id } : {}),
-      itemType: form.itemType,
-      name: form.name,
-      merchant: form.merchant,
-      category: form.category,
-      amount: form.amount,
-      currency: form.currency,
-      purchaseDate: form.purchaseDate,
-      warrantyDurationMonths: form.warrantyDurationMonths,
-      warrantyExpiryDate: form.warrantyExpiryDate,
-      billingCycle: form.billingCycle ? (form.billingCycle as BillingCycleValue) : null,
-      nextRenewalDate: form.nextRenewalDate,
-      status: form.status,
-      documentId: form.documentId || null,
-    };
-
+    const isEdit = typeof payload.id === "string" && payload.id.length > 0;
     startTransition(async () => {
-      const result = form.id
+      const result = isEdit
         ? await updateVaultItemAction(payload)
         : await createVaultItemAction(payload);
 
@@ -272,13 +231,14 @@ export function LiveVaultWorkspace({
 
       const saved = result.data;
       setItems((prev) =>
-        form.id
+        isEdit
           ? prev.map((row) => (row.id === saved.id ? saved : row))
           : [saved, ...prev],
       );
       setTab(saved.item_type);
       setSelectedId(saved.id);
       setEditorOpen(false);
+      router.refresh();
     });
   };
 
@@ -296,6 +256,7 @@ export function LiveVaultWorkspace({
         prev.map((row) => (row.id === updated.id ? updated : row)),
       );
       setSelectedId(null);
+      router.refresh();
     });
   };
 
@@ -313,13 +274,9 @@ export function LiveVaultWorkspace({
       setItems((prev) => prev.filter((row) => row.id !== id));
       if (selectedId === id) setSelectedId(null);
       setPendingDelete(null);
+      router.refresh();
     });
   };
-
-  const documentOptions: FilterOption[] = [
-    { value: "", label: "No linked document" },
-    ...documents.map((doc) => ({ value: doc.id, label: doc.file_name })),
-  ];
 
   const isProducts = tab === "product";
   const Icon = isProducts ? Package : RefreshCw;
@@ -386,7 +343,7 @@ export function LiveVaultWorkspace({
       </div>
 
       <div className="xt-glass xt-glass-subtle mt-4 rounded-2xl p-4">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <SearchField
             label={`Search ${isProducts ? "products" : "subscriptions"}`}
             placeholder="Search name, merchant, or category…"
@@ -394,10 +351,16 @@ export function LiveVaultWorkspace({
             onChange={setQuery}
           />
           <FilterSelect
-            label="Status"
+            label="Item status"
             value={statusFilter}
             onChange={setStatusFilter}
             options={statusOptions}
+          />
+          <FilterSelect
+            label="Action readiness"
+            value={readinessFilter}
+            onChange={setReadinessFilter}
+            options={readinessOptions}
           />
           <FilterSelect
             label="Sort by"
@@ -411,23 +374,36 @@ export function LiveVaultWorkspace({
       <div className="mt-5">
         {filtered.length === 0 ? (
           <EmptyState
-            icon={normalizedQuery || statusFilter !== "all" ? Search : Icon}
+            icon={
+              normalizedQuery ||
+              statusFilter !== "all" ||
+              readinessFilter !== "all"
+                ? Search
+                : Icon
+            }
             title={
-              normalizedQuery || statusFilter !== "all"
+              normalizedQuery ||
+              statusFilter !== "all" ||
+              readinessFilter !== "all"
                 ? `No ${isProducts ? "products" : "subscriptions"} match these filters`
                 : `No ${isProducts ? "products" : "subscriptions"} in your vault yet`
             }
             description={
-              normalizedQuery || statusFilter !== "all"
+              normalizedQuery ||
+              statusFilter !== "all" ||
+              readinessFilter !== "all"
                 ? "Clear your filters or add a new record."
                 : "Add your first record to start tracking purchases, warranties, and renewals securely in Supabase."
             }
             action={
-              normalizedQuery || statusFilter !== "all" ? (
+              normalizedQuery ||
+              statusFilter !== "all" ||
+              readinessFilter !== "all" ? (
                 <SecondaryButton
                   onClick={() => {
                     setQuery("");
                     setStatusFilter("all");
+                    setReadinessFilter("all");
                   }}
                 >
                   Reset filters
@@ -442,10 +418,7 @@ export function LiveVaultWorkspace({
         ) : view === "grid" ? (
           <ul className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
             {filtered.map((item) => {
-              const meta = STATUS_META[item.status] ?? STATUS_META.active;
-              const linkedDoc = item.document_id
-                ? docsById.get(item.document_id)
-                : undefined;
+              const ev = evaluations[item.id];
               return (
                 <li key={item.id} className="min-w-0">
                   <button
@@ -475,30 +448,59 @@ export function LiveVaultWorkspace({
                         </span>
                         <span className="mt-1 block text-sm font-semibold text-ink">
                           {isProducts
-                            ? formatDate(item.purchase_date)
+                            ? formatDateForDisplay(item.purchase_date, timezone)
                             : item.billing_cycle
-                              ? BILLING_LABELS[item.billing_cycle]
-                              : "Not set"}
+                              ? BILLING_CYCLE_LABELS[item.billing_cycle]
+                              : "Not confirmed"}
                         </span>
                       </span>
                       <span>
                         <span className="xt-meta block text-[0.6rem] text-ink-subtle">
-                          Amount
+                          {isProducts ? "Amount" : "Next renewal"}
                         </span>
                         <span className="xt-tabular mt-1 block text-sm font-semibold text-ink">
-                          {formatCurrency(item.amount, item.currency)}
+                          {isProducts
+                            ? formatCurrency(item.amount, item.currency)
+                            : formatDateForDisplay(
+                                ev?.subscription?.nextRenewalDate ??
+                                  item.next_renewal_date,
+                                timezone,
+                                "Unknown",
+                              )}
                         </span>
                       </span>
                     </span>
 
                     <span className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
-                      <StatusBadge tone={meta.tone} dot>
-                        {meta.label}
-                      </StatusBadge>
-                      <StatusBadge tone={linkedDoc ? "info" : "warning"}>
-                        {linkedDoc ? "Evidence linked" : "No document"}
-                      </StatusBadge>
+                      {isProducts && ev?.warranty ? (
+                        <WarrantyPeriodBadge status={ev.warranty.status} />
+                      ) : !isProducts && ev?.subscription ? (
+                        <SubscriptionRenewalBadge
+                          status={ev.subscription.status}
+                        />
+                      ) : (
+                        <StatusBadge
+                          tone={STATUS_META[item.status]?.tone ?? "neutral"}
+                          dot
+                        >
+                          {STATUS_META[item.status]?.label ?? item.status}
+                        </StatusBadge>
+                      )}
+                      {ev ? (
+                        <CanonicalEvidenceBadge
+                          status={ev.evidenceSummary.status}
+                        />
+                      ) : null}
                     </span>
+
+                    {ev ? (
+                      <span className="mt-2.5 flex items-center justify-between gap-2 text-xs">
+                        <ActionReadinessBadge readiness={ev.readiness} />
+                        <span className="font-semibold text-xtrack-orange">
+                          Details →
+                        </span>
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               );
@@ -508,13 +510,13 @@ export function LiveVaultWorkspace({
           <div className="xt-glass overflow-hidden rounded-[1.5rem]">
             <ul className="divide-y divide-line">
               {filtered.map((item) => {
-                const meta = STATUS_META[item.status] ?? STATUS_META.active;
+                const ev = evaluations[item.id];
                 return (
                   <li key={item.id}>
                     <button
                       type="button"
                       onClick={() => setSelectedId(item.id)}
-                      className="flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.04] md:grid md:grid-cols-[1.6fr_0.9fr_0.9fr_0.8fr] md:items-center md:gap-4"
+                      className="flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.04] md:grid md:grid-cols-[1.5fr_0.8fr_0.9fr_0.9fr_0.9fr] md:items-center md:gap-4"
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-ink">
@@ -529,13 +531,30 @@ export function LiveVaultWorkspace({
                       </span>
                       <span className="xt-tabular text-sm text-ink-muted">
                         {isProducts
-                          ? formatDate(item.warranty_expiry_date, "Unconfirmed")
-                          : formatDate(item.next_renewal_date, "Not scheduled")}
+                          ? formatDateForDisplay(
+                              ev?.warranty?.expiryDate ??
+                                item.warranty_expiry_date,
+                              timezone,
+                              "Unknown",
+                            )
+                          : formatDateForDisplay(
+                              ev?.subscription?.nextRenewalDate ??
+                                item.next_renewal_date,
+                              timezone,
+                              "Unknown",
+                            )}
                       </span>
                       <span>
-                        <StatusBadge tone={meta.tone} dot>
-                          {meta.label}
-                        </StatusBadge>
+                        {ev ? (
+                          <CanonicalEvidenceBadge
+                            status={ev.evidenceSummary.status}
+                          />
+                        ) : null}
+                      </span>
+                      <span>
+                        {ev ? (
+                          <ActionReadinessBadge readiness={ev.readiness} />
+                        ) : null}
                       </span>
                     </button>
                   </li>
@@ -546,7 +565,7 @@ export function LiveVaultWorkspace({
         )}
       </div>
 
-      {/* Right-side detail sheet */}
+      {/* Right-side quick detail sheet */}
       <Dialog.Root
         open={selected !== null}
         onOpenChange={(open) => {
@@ -577,6 +596,9 @@ export function LiveVaultWorkspace({
                     >
                       {STATUS_META[selected.status]?.label ?? selected.status}
                     </StatusBadge>
+                    {selectedEval ? (
+                      <ActionReadinessBadge readiness={selectedEval.readiness} />
+                    ) : null}
                   </div>
                   <IconButton
                     className="absolute right-4 top-4"
@@ -589,6 +611,51 @@ export function LiveVaultWorkspace({
                 </div>
 
                 <div className="xt-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+                  {selected.item_type === "product" && selectedEval?.warranty ? (
+                    <div className="rounded-2xl border border-line bg-white/[0.03] p-4 text-xs text-ink-muted">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="xt-meta text-[0.65rem] text-ink-subtle">
+                          Warranty period check
+                        </span>
+                        <WarrantyPeriodBadge
+                          status={selectedEval.warranty.status}
+                        />
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-ink">
+                        {selectedEval.warranty.expiryDate
+                          ? `Expiry: ${formatDateForDisplay(selectedEval.warranty.expiryDate, timezone)}`
+                          : "Expiry cannot be calculated yet"}
+                      </p>
+                      <p className="mt-1">
+                        {selectedEval.warranty.coverageNote}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {selected.item_type === "subscription" &&
+                  selectedEval?.subscription ? (
+                    <div className="rounded-2xl border border-line bg-white/[0.03] p-4 text-xs text-ink-muted">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="xt-meta text-[0.65rem] text-ink-subtle">
+                          Renewal engine
+                        </span>
+                        <SubscriptionRenewalBadge
+                          status={selectedEval.subscription.status}
+                        />
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-ink">
+                        {selectedEval.subscription.nextRenewalDate
+                          ? `Next renewal: ${formatDateForDisplay(selectedEval.subscription.nextRenewalDate, timezone)}`
+                          : "Next renewal unknown"}
+                      </p>
+                      {selectedEval.subscription.reasons[0] ? (
+                        <p className="mt-1">
+                          {selectedEval.subscription.reasons[0]}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <dl className="divide-y divide-line border-y border-line text-sm">
                     <div className="flex justify-between gap-4 py-2.5">
                       <dt className="xt-caption text-ink-subtle">Category</dt>
@@ -602,32 +669,58 @@ export function LiveVaultWorkspace({
                         {formatCurrency(selected.amount, selected.currency)}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-4 py-2.5">
-                      <dt className="xt-caption text-ink-subtle">
-                        {selected.item_type === "product"
-                          ? "Purchase date"
-                          : "Billing cycle"}
-                      </dt>
-                      <dd className="font-medium text-ink">
-                        {selected.item_type === "product"
-                          ? formatDate(selected.purchase_date)
-                          : selected.billing_cycle
-                            ? BILLING_LABELS[selected.billing_cycle]
-                            : "—"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-4 py-2.5">
-                      <dt className="xt-caption text-ink-subtle">
-                        {selected.item_type === "product"
-                          ? "Warranty expiry"
-                          : "Next renewal"}
-                      </dt>
-                      <dd className="xt-tabular font-medium text-ink">
-                        {selected.item_type === "product"
-                          ? formatDate(selected.warranty_expiry_date)
-                          : formatDate(selected.next_renewal_date)}
-                      </dd>
-                    </div>
+                    {selected.item_type === "product" ? (
+                      <>
+                        <div className="flex justify-between gap-4 py-2.5">
+                          <dt className="xt-caption text-ink-subtle">
+                            Purchase date
+                          </dt>
+                          <dd className="font-medium text-ink">
+                            {formatDateForDisplay(
+                              selected.purchase_date,
+                              timezone,
+                            )}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-4 py-2.5">
+                          <dt className="xt-caption text-ink-subtle">
+                            Start rule
+                          </dt>
+                          <dd className="text-right font-medium text-ink">
+                            {selected.warranty_start_rule
+                              ? (WARRANTY_START_RULE_LABELS[
+                                  selected.warranty_start_rule
+                                ] ?? selected.warranty_start_rule)
+                              : "—"}
+                          </dd>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex justify-between gap-4 py-2.5">
+                          <dt className="xt-caption text-ink-subtle">
+                            Billing cycle
+                          </dt>
+                          <dd className="font-medium text-ink">
+                            {selected.billing_cycle
+                              ? BILLING_CYCLE_LABELS[selected.billing_cycle]
+                              : "Not confirmed"}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-4 py-2.5">
+                          <dt className="xt-caption text-ink-subtle">
+                            Last billing
+                          </dt>
+                          <dd className="font-medium text-ink">
+                            {formatDateForDisplay(
+                              selected.last_billing_date,
+                              timezone,
+                              "—",
+                            )}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                     <div className="flex justify-between gap-4 py-2.5">
                       <dt className="xt-caption text-ink-subtle">
                         Linked document
@@ -640,6 +733,14 @@ export function LiveVaultWorkspace({
                       </dd>
                     </div>
                   </dl>
+
+                  <Link
+                    href={`/vault/${selected.id}`}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-xtrack-primary/60 bg-xtrack-primary/20 px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-xtrack-primary/35"
+                  >
+                    Open full detail, evidence &amp; activity
+                    <ArrowRight aria-hidden="true" className="size-4" />
+                  </Link>
                 </div>
 
                 <div className="flex flex-wrap gap-2.5 border-t border-line px-5 py-4 sm:px-6">
@@ -676,216 +777,17 @@ export function LiveVaultWorkspace({
         </Dialog.Portal>
       </Dialog.Root>
 
-      {/* Create / Edit dialog */}
-      <Dialog.Root open={editorOpen} onOpenChange={setEditorOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="xt-glass-overlay fixed inset-0 z-50" />
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 sm:p-6">
-            <Dialog.Content className="xt-glass xt-glass-modal relative max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto p-6">
-              <Dialog.Title className="xt-heading-3 pr-10">
-                {form.id ? "Edit vault item" : `Add ${form.itemType}`}
-              </Dialog.Title>
-              <Dialog.Description className="xt-caption mt-1 text-ink-muted">
-                Saved directly to your account in Supabase with Row Level
-                Security.
-              </Dialog.Description>
-              <IconButton
-                className="absolute right-4 top-4"
-                label="Close dialog"
-                icon={<X />}
-                size="sm"
-                variant="ghost"
-                onClick={() => setEditorOpen(false)}
-              />
-
-              <form onSubmit={handleSave} className="mt-5 space-y-4">
-                {formError ? (
-                  <p
-                    role="alert"
-                    className="flex items-start gap-2 rounded-2xl border border-xtrack-orange/45 bg-xtrack-orange/12 px-4 py-3 text-sm text-ink"
-                  >
-                    <CircleAlert
-                      aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
-                    />
-                    {formError}
-                  </p>
-                ) : null}
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <TextField
-                    label="Name"
-                    required
-                    value={form.name}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, name: e.target.value }))
-                    }
-                    placeholder={
-                      form.itemType === "product"
-                        ? "Wireless Headphones"
-                        : "Cloud Backup · 2 TB"
-                    }
-                  />
-                  <TextField
-                    label={
-                      form.itemType === "product" ? "Merchant" : "Provider"
-                    }
-                    value={form.merchant}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, merchant: e.target.value }))
-                    }
-                  />
-                  <TextField
-                    label="Category"
-                    value={form.category}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, category: e.target.value }))
-                    }
-                  />
-                  <TextField
-                    label="Amount"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.amount}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, amount: e.target.value }))
-                    }
-                  />
-                  <FilterSelect
-                    label="Currency"
-                    value={form.currency}
-                    onChange={(currency) =>
-                      setForm((prev) => ({ ...prev, currency }))
-                    }
-                    options={[
-                      { value: "USD", label: "USD" },
-                      { value: "EUR", label: "EUR" },
-                      { value: "GBP", label: "GBP" },
-                      { value: "CAD", label: "CAD" },
-                      { value: "AUD", label: "AUD" },
-                      { value: "INR", label: "INR" },
-                    ]}
-                  />
-                  <FilterSelect
-                    label="Status"
-                    value={form.status}
-                    onChange={(status) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        status: status as VaultItemStatus,
-                      }))
-                    }
-                    options={statusOptions.filter((o) => o.value !== "all")}
-                  />
-
-                  {form.itemType === "product" ? (
-                    <>
-                      <TextField
-                        label="Purchase date"
-                        type="date"
-                        value={form.purchaseDate}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            purchaseDate: e.target.value,
-                          }))
-                        }
-                      />
-                      <TextField
-                        label="Warranty duration (months)"
-                        type="number"
-                        min="0"
-                        max="600"
-                        value={form.warrantyDurationMonths}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            warrantyDurationMonths: e.target.value,
-                          }))
-                        }
-                      />
-                      <TextField
-                        label="Warranty expiry date"
-                        type="date"
-                        value={form.warrantyExpiryDate}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            warrantyExpiryDate: e.target.value,
-                          }))
-                        }
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <FilterSelect
-                        label="Billing cycle"
-                        value={form.billingCycle}
-                        onChange={(billingCycle) =>
-                          setForm((prev) => ({ ...prev, billingCycle }))
-                        }
-                        options={[
-                          { value: "weekly", label: "Weekly" },
-                          { value: "monthly", label: "Monthly" },
-                          { value: "quarterly", label: "Quarterly" },
-                          { value: "yearly", label: "Yearly" },
-                        ]}
-                      />
-                      <TextField
-                        label="Next renewal date"
-                        type="date"
-                        value={form.nextRenewalDate}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            nextRenewalDate: e.target.value,
-                          }))
-                        }
-                      />
-                    </>
-                  )}
-
-                  <FilterSelect
-                    label="Linked document"
-                    value={form.documentId}
-                    onChange={(documentId) =>
-                      setForm((prev) => ({ ...prev, documentId }))
-                    }
-                    options={documentOptions}
-                    className="sm:col-span-2"
-                  />
-                </div>
-
-                <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-end">
-                  <SecondaryButton
-                    type="button"
-                    onClick={() => setEditorOpen(false)}
-                    disabled={isPending}
-                  >
-                    Cancel
-                  </SecondaryButton>
-                  <PrimaryButton
-                    type="submit"
-                    disabled={isPending}
-                    icon={
-                      isPending ? (
-                        <LoaderCircle className="animate-spin" />
-                      ) : undefined
-                    }
-                  >
-                    {isPending
-                      ? "Saving…"
-                      : form.id
-                        ? "Save changes"
-                        : "Add to Vault"}
-                  </PrimaryButton>
-                </div>
-              </form>
-            </Dialog.Content>
-          </div>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <VaultItemEditorDialog
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        initialValues={editorInitial}
+        documents={documents}
+        asOfDate={asOfDate}
+        timezone={timezone}
+        isPending={isPending}
+        error={formError}
+        onSubmit={handleSave}
+      />
 
       <ConfirmDialog
         open={pendingDelete !== null}
@@ -896,7 +798,7 @@ export function LiveVaultWorkspace({
         title="Delete vault item?"
         description={
           pendingDelete
-            ? `Permanently delete "${pendingDelete.name}" from your vault? Linked deadlines and drafts referencing this item will also be removed.`
+            ? `Permanently delete "${pendingDelete.name}" from your vault? Linked deadlines, cases, and drafts referencing this item will also be removed.`
             : ""
         }
         confirmLabel={isPending ? "Deleting…" : "Delete item"}

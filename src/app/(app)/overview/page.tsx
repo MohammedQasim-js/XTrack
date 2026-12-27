@@ -31,21 +31,15 @@ import {
   WorkspaceStateGate,
 } from "@/components/workspace/preview-state";
 import { StatCard } from "@/components/workspace/stat-card";
-import { getAuthenticatedUserDTO } from "@/lib/supabase/auth";
 import {
   countdownLabel,
   daysBetween,
   formatLongDate,
   formatShortDate,
 } from "@/lib/format";
-import { listDocuments } from "@/server/services/documents-service";
-import { listVaultItems } from "@/server/services/vault-service";
-import {
-  listActionDrafts,
-  listAgentRuns,
-  listDeadlines,
-  listEvidence,
-} from "@/server/services/workspace-records-service";
+import { getAuthenticatedUserDTO } from "@/lib/supabase/auth";
+import { listVaultItemsWithEvaluations } from "@/server/services/vault-service";
+import { listAgentRuns } from "@/server/services/workspace-records-service";
 
 export const metadata: Metadata = {
   title: "Overview",
@@ -58,89 +52,116 @@ const DEADLINE_LABELS: Record<string, string> = {
   action_reminder: "Action reminder",
 };
 
-function todayUtcIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 async function OverviewContent() {
   const user = await getAuthenticatedUserDTO("/overview");
-  const [vaultItems, documents, deadlines, evidence, drafts, agentRuns] =
-    await Promise.all([
-      listVaultItems(),
-      listDocuments(),
-      listDeadlines(),
-      listEvidence(),
-      listActionDrafts(),
-      listAgentRuns(),
-    ]);
+  const [vaultBundle, agentRuns] = await Promise.all([
+    listVaultItemsWithEvaluations(),
+    listAgentRuns(),
+  ]);
 
-  const todayIso = todayUtcIso();
+  const {
+    items: vaultItems,
+    evaluations,
+    documents,
+    evidence,
+    deadlines,
+    drafts,
+    asOfDate: todayIso,
+    timezone,
+  } = vaultBundle;
+
   const activeItems = vaultItems.filter((item) => item.status !== "archived");
   const products = activeItems.filter((item) => item.item_type === "product");
   const subscriptions = activeItems.filter(
     (item) => item.item_type === "subscription",
   );
   const activeSubscriptions = subscriptions.filter(
-    (item) => item.status === "active",
+    (item) => item.status === "active" || item.status === "expiring",
   ).length;
-  const confirmedWarranties = products.filter(
-    (item) => item.warranty_expiry_date !== null,
+
+  // Deterministic warranty counts (ONLY confirmed within_period, never guessing).
+  const warrantiesWithinPeriod = products.filter(
+    (item) => evaluations[item.id]?.warranty?.status === "within_period",
   ).length;
-  const unconfirmedWarranties = products.length - confirmedWarranties;
+  const warrantiesUnknown = products.filter(
+    (item) => evaluations[item.id]?.warranty?.status === "unknown",
+  ).length;
+  const warrantiesExpired = products.filter(
+    (item) => evaluations[item.id]?.warranty?.status === "expired",
+  ).length;
+
+  // Upcoming renewals strictly from deterministic subscription evaluations.
   const upcomingRenewals = subscriptions.filter((item) => {
-    if (!item.next_renewal_date || item.status !== "active") return false;
-    const days = daysBetween(todayIso, item.next_renewal_date);
+    const sub = evaluations[item.id]?.subscription;
+    if (!sub || !sub.nextRenewalDate || sub.status === "canceled") return false;
+    const days = daysBetween(todayIso, sub.nextRenewalDate);
     return days >= 0 && days <= 30;
   }).length;
 
   const vaultById = new Map(vaultItems.map((item) => [item.id, item]));
 
-  // Derive real attention items from live database rows.
+  // Dynamic "Items needing attention" count from evaluations + approaching deadlines.
+  const itemsNeedingAttentionIds = new Set<string>();
+  for (const item of activeItems) {
+    const ev = evaluations[item.id];
+    if (ev && ev.readiness.label !== "VERIFIED") {
+      itemsNeedingAttentionIds.add(item.id);
+    }
+  }
+
+  // Build real attention feed from live rules evaluations, conflicts & deadlines.
   const attentionItems: Array<{
     id: string;
     kind: "missing-document" | "conflict" | "deadline";
     label: string;
-    tone: "warning" | "info";
+    tone: "warning" | "info" | "danger";
     title: string;
     description: string;
     cta: string;
     href: string;
   }> = [];
 
-  for (const product of products) {
-    if (!product.document_id) {
-      attentionItems.push({
-        id: `missing-${product.id}`,
-        kind: "missing-document",
-        label: "Missing document",
-        tone: "warning",
-        title: `${product.name} has no linked document`,
-        description:
-          "Upload and link a receipt or warranty card to keep purchase date and coverage verifiable.",
-        cta: "Open Documents",
-        href: "/documents",
-      });
-    }
-  }
-
   for (const row of evidence) {
     if (row.review_status === "conflicting") {
       const linked = row.vault_item_id
         ? vaultById.get(row.vault_item_id)
         : undefined;
+      if (linked) itemsNeedingAttentionIds.add(linked.id);
       attentionItems.push({
         id: `conflict-${row.id}`,
         kind: "conflict",
-        label: "Conflicting information",
-        tone: "warning",
+        label: "CONFLICT",
+        tone: "danger",
         title: `${linked?.name ?? "Item"} · ${row.field_name} conflict`,
         description:
           row.source_text ??
           "Extracted values disagree. Review the source document before acting.",
-        cta: "Review in Vault",
-        href: "/vault",
+        cta: "Open item detail",
+        href: linked ? `/vault/${linked.id}` : "/vault",
       });
     }
+  }
+
+  for (const item of activeItems) {
+    const ev = evaluations[item.id];
+    if (!ev || ev.readiness.label === "VERIFIED") continue;
+    attentionItems.push({
+      id: `readiness-${item.id}`,
+      kind: "missing-document",
+      label: ev.readiness.label,
+      tone:
+        ev.readiness.label === "ACTION REQUIRED"
+          ? "warning"
+          : ev.readiness.label === "NEEDS REVIEW"
+            ? "warning"
+            : "info",
+      title: item.name,
+      description:
+        ev.readiness.reasons[0] ??
+        "Review and confirm missing or unverified fields.",
+      cta: "Open detail",
+      href: `/vault/${item.id}`,
+    });
   }
 
   const upcomingDeadlines = deadlines
@@ -156,6 +177,7 @@ async function OverviewContent() {
     const days = daysBetween(todayIso, dateIso);
     if (days <= 14) {
       const linked = vaultById.get(deadline.vault_item_id);
+      itemsNeedingAttentionIds.add(deadline.vault_item_id);
       attentionItems.push({
         id: `deadline-${deadline.id}`,
         kind: "deadline",
@@ -172,8 +194,11 @@ async function OverviewContent() {
   const chartEvents = [
     ...upcomingDeadlines.map((d) => ({ date: d.due_at.slice(0, 10) })),
     ...subscriptions
-      .filter((s) => s.status === "active" && s.next_renewal_date)
-      .map((s) => ({ date: s.next_renewal_date! })),
+      .filter((s) => {
+        const sub = evaluations[s.id]?.subscription;
+        return sub && sub.nextRenewalDate && sub.status !== "canceled";
+      })
+      .map((s) => ({ date: evaluations[s.id].subscription!.nextRenewalDate! })),
   ];
 
   // Merge real recent activity rows across documents, drafts, and agent runs.
@@ -184,7 +209,7 @@ async function OverviewContent() {
       timestamp: doc.created_at,
       title: `Document uploaded: ${doc.file_name}`,
       description: `Status: ${doc.processing_status}. Stored privately in xtrack-documents.`,
-      href: "/documents",
+      href: `/documents/${doc.id}`,
     })),
     ...drafts.slice(0, 3).map((draft) => ({
       id: `draft-${draft.id}`,
@@ -210,7 +235,7 @@ async function OverviewContent() {
     <WorkspaceStateGate>
       <PageContainer size="wide" className="py-6 sm:py-8">
         <WorkspacePageHeader
-          eyebrow={`Overview · ${formatLongDate(todayIso)}`}
+          eyebrow={`Overview · ${formatLongDate(todayIso)} · ${timezone}`}
           title="Welcome back"
           description={`Here's what needs your attention, ${user.fullName}.`}
           actions={
@@ -225,11 +250,11 @@ async function OverviewContent() {
           }
         />
 
-        <div className="mt-7 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
           <StatCard
-            label="Total tracked items"
-            value={String(activeItems.length)}
-            hint={`${products.length} products · ${subscriptions.length} subscriptions`}
+            label="Total tracked products"
+            value={String(products.length)}
+            hint={`${activeItems.length} total non-archived items`}
             icon={Archive}
             href="/vault"
           />
@@ -241,18 +266,25 @@ async function OverviewContent() {
             href="/vault"
           />
           <StatCard
-            label="Confirmed warranty periods"
-            value={String(confirmedWarranties)}
-            hint={`${unconfirmedWarranties} products need confirmation`}
+            label="Upcoming renewals"
+            value={String(upcomingRenewals)}
+            hint="Confirmed next 30 days"
+            icon={CalendarClock}
+            href="/timeline"
+          />
+          <StatCard
+            label="Warranties within period"
+            value={String(warrantiesWithinPeriod)}
+            hint={`${warrantiesUnknown} unknown · ${warrantiesExpired} expired`}
             icon={ShieldCheck}
             href="/vault"
           />
           <StatCard
-            label="Upcoming renewals"
-            value={String(upcomingRenewals)}
-            hint="In the next 30 days"
-            icon={CalendarClock}
-            href="/timeline"
+            label="Items needing attention"
+            value={String(itemsNeedingAttentionIds.size)}
+            hint="Missing, unconfirmed or due soon"
+            icon={CircleAlert}
+            href="/vault"
           />
         </div>
 
@@ -264,7 +296,7 @@ async function OverviewContent() {
           <div className="flex min-w-0 flex-col gap-5">
             <WorkspacePanel
               title="Attention Required"
-              description="Missing documents, conflicting facts, and approaching deadlines."
+              description="Missing evidence, unconfirmed values, conflicts, and approaching deadlines."
               icon={CircleAlert}
               action={
                 <StatusBadge
@@ -356,7 +388,7 @@ async function OverviewContent() {
                   <EmptyState
                     icon={CalendarDays}
                     title="No upcoming deadlines yet"
-                    description="Upcoming warranty expiries, renewals, and reminders will appear here once added."
+                    description="Upcoming warranty expiries, renewals, and reminders will appear here once confirmed."
                     className="border-0 bg-transparent bg-none py-6 shadow-none"
                   />
                 </div>
@@ -382,9 +414,8 @@ async function OverviewContent() {
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold text-ink">
-                              {linked?.name ?? "Tracked item"} ·{" "}
-                              {DEADLINE_LABELS[deadline.deadline_type] ??
-                                "Deadline"}
+                              {deadline.title ??
+                                `${linked?.name ?? "Tracked item"} · ${DEADLINE_LABELS[deadline.deadline_type] ?? "Deadline"}`}
                             </span>
                             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="xt-tabular text-xs font-medium text-ink-muted">

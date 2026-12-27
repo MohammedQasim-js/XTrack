@@ -2,6 +2,7 @@
  * Hand-maintained TypeScript database schema matching:
  * - supabase/migrations/20261227000001_initial_xtrack_schema.sql
  * - supabase/migrations/20261227000002_document_ingestion_pipeline.sql
+ * - supabase/migrations/20261227000003_ownership_vault_rules.sql
  *
  * Replace or regenerate with `supabase gen types typescript` once linked to a
  * live Supabase project.
@@ -50,7 +51,13 @@ export type WarrantyStartRule =
   | "registration_date"
   | "custom";
 
-export type BillingCycleValue = "weekly" | "monthly" | "quarterly" | "yearly";
+export type BillingCycleValue =
+  | "weekly"
+  | "monthly"
+  | "quarterly"
+  | "half_yearly"
+  | "yearly"
+  | "custom";
 
 export type VaultItemStatus =
   | "active"
@@ -72,6 +79,7 @@ export type DeadlineTypeValue =
   | "cancellation_deadline"
   | "action_reminder";
 
+export type DeadlineOriginValue = "manual" | "rules_engine";
 export type DeadlineStatusValue =
   | "upcoming"
   | "completed"
@@ -154,8 +162,13 @@ export type VaultItemRow = {
   warranty_duration_months: number | null;
   warranty_start_rule: WarrantyStartRule | null;
   warranty_expiry_date: string | null;
+  warranty_coverage_summary: string | null;
   billing_cycle: BillingCycleValue | null;
+  last_billing_date: string | null;
   next_renewal_date: string | null;
+  cancellation_terms: string | null;
+  notes: string | null;
+  field_provenance: { [key: string]: string | undefined };
   status: VaultItemStatus;
   created_at: string;
   updated_at: string;
@@ -194,6 +207,8 @@ export type DeadlineRow = {
   due_at: string;
   status: DeadlineStatusValue;
   source_evidence_id: string | null;
+  origin: DeadlineOriginValue;
+  title: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -320,8 +335,13 @@ export interface Database {
           warranty_duration_months?: number | null;
           warranty_start_rule?: WarrantyStartRule | null;
           warranty_expiry_date?: string | null;
+          warranty_coverage_summary?: string | null;
           billing_cycle?: BillingCycleValue | null;
+          last_billing_date?: string | null;
           next_renewal_date?: string | null;
+          cancellation_terms?: string | null;
+          notes?: string | null;
+          field_provenance?: { [key: string]: string | undefined };
           status?: VaultItemStatus;
           created_at?: string;
           updated_at?: string;
@@ -338,8 +358,13 @@ export interface Database {
           warranty_duration_months?: number | null;
           warranty_start_rule?: WarrantyStartRule | null;
           warranty_expiry_date?: string | null;
+          warranty_coverage_summary?: string | null;
           billing_cycle?: BillingCycleValue | null;
+          last_billing_date?: string | null;
           next_renewal_date?: string | null;
+          cancellation_terms?: string | null;
+          notes?: string | null;
+          field_provenance?: { [key: string]: string | undefined };
           status?: VaultItemStatus;
           updated_at?: string;
         };
@@ -410,6 +435,8 @@ export interface Database {
           due_at: string;
           status?: DeadlineStatusValue;
           source_evidence_id?: string | null;
+          origin?: DeadlineOriginValue;
+          title?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -418,6 +445,8 @@ export interface Database {
           due_at?: string;
           status?: DeadlineStatusValue;
           source_evidence_id?: string | null;
+          origin?: DeadlineOriginValue;
+          title?: string | null;
           updated_at?: string;
         };
         Relationships: [];

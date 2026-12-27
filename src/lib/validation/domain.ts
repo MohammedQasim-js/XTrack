@@ -38,6 +38,13 @@ export const createDeadlineSchema = z.object({
     .enum(["upcoming", "completed", "dismissed", "missed"])
     .default("upcoming"),
   sourceEvidenceId: z.uuid().nullable().optional(),
+  origin: z.enum(["manual", "rules_engine"]).default("manual"),
+  title: z.string().trim().max(180).nullable().optional(),
+});
+
+export const updateDeadlineStatusSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(["upcoming", "completed", "dismissed", "missed"]),
 });
 
 export const createCaseSchema = z.object({

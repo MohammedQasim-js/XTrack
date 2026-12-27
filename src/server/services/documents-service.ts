@@ -32,8 +32,18 @@ import {
   reviewEvidenceActionSchema,
   updateDocumentSchema,
 } from "@/lib/validation/documents";
+import {
+  calculateNextRenewal,
+  calculateWarrantyStatus,
+  getLocalIsoDateInTimezone,
+  isValidIsoDate,
+} from "@/lib/rules";
 import { getExtractionProvider } from "@/server/extraction";
 import { mapPostgresError, ServiceError } from "@/server/services/errors";
+import {
+  normalizeVaultItemRow,
+  syncDeadlinesForVaultItem,
+} from "@/server/services/rules-sync";
 import { requireServiceUser } from "@/server/services/session";
 
 const DOCUMENT_COLUMNS =
@@ -62,8 +72,7 @@ function appendStateHistory(
 function parseIsoDateOrNull(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  return null;
+  return isValidIsoDate(trimmed) ? trimmed : null;
 }
 
 function parseAmountOrNull(raw: string | null | undefined): number | null {
@@ -767,11 +776,13 @@ export async function confirmDocumentToVault(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("currency")
+    .select("currency, timezone")
     .eq("id", doc.user_id)
     .maybeSingle();
 
   const defaultCurrency = profile?.currency ?? "USD";
+  const userTimezone = profile?.timezone ?? "UTC";
+  const asOfDate = getLocalIsoDateInTimezone(userTimezone);
   const amountRaw =
     parsed.data.itemType === "subscription"
       ? (confirmedByField.get("billing_amount") ?? confirmedByField.get("amount"))
@@ -779,15 +790,60 @@ export async function confirmDocumentToVault(
 
   const intervalRaw = confirmedByField.get("billing_interval")?.toLowerCase() ?? "";
   const billingCycle: BillingCycleValue | null =
-    intervalRaw.includes("year") || intervalRaw.includes("annual")
-      ? "yearly"
-      : intervalRaw.includes("quarter")
-        ? "quarterly"
-        : intervalRaw.includes("week")
-          ? "weekly"
-          : intervalRaw.includes("month")
-            ? "monthly"
-            : null;
+    intervalRaw.includes("half-year") ||
+    intervalRaw.includes("half year") ||
+    intervalRaw.includes("semi-annual") ||
+    intervalRaw.includes("semiannual") ||
+    intervalRaw.includes("biannual") ||
+    intervalRaw.includes("6 month")
+      ? "half_yearly"
+      : intervalRaw.includes("year") || intervalRaw.includes("annual")
+        ? "yearly"
+        : intervalRaw.includes("quarter")
+          ? "quarterly"
+          : intervalRaw.includes("week")
+            ? "weekly"
+            : intervalRaw.includes("month")
+              ? "monthly"
+              : null;
+
+  const startRaw =
+    confirmedByField.get("warranty_start_condition")?.toLowerCase() ?? "";
+  const warrantyStartRule: VaultItemRow["warranty_start_rule"] =
+    startRaw.includes("purchase")
+      ? "purchase_date"
+      : startRaw.includes("delivery")
+        ? "delivery_date"
+        : startRaw.includes("registration") || startRaw.includes("activation")
+          ? "registration_date"
+          : null;
+
+  const purchaseDate = parseIsoDateOrNull(confirmedByField.get("purchase_date"));
+  const warrantyDurationMonths = parseWarrantyMonthsOrNull(
+    confirmedByField.get("warranty_duration"),
+  );
+  const nextRenewalCandidate = parseIsoDateOrNull(
+    confirmedByField.get("next_renewal_date"),
+  );
+
+  const computedWarranty =
+    parsed.data.itemType === "product"
+      ? calculateWarrantyStatus({
+          purchaseDate,
+          warrantyDurationMonths,
+          warrantyStartRule,
+          asOfDate,
+        })
+      : null;
+
+  const computedSub =
+    parsed.data.itemType === "subscription"
+      ? calculateNextRenewal({
+          billingCycle,
+          explicitNextRenewalDate: nextRenewalCandidate,
+          asOfDate,
+        })
+      : null;
 
   const vaultFields = {
     document_id: doc.id,
@@ -804,14 +860,23 @@ export async function confirmDocumentToVault(
     amount: parseAmountOrNull(amountRaw),
     currency:
       parseCurrencyOrNull(confirmedByField.get("currency")) ?? defaultCurrency,
-    purchase_date: parseIsoDateOrNull(confirmedByField.get("purchase_date")),
-    warranty_duration_months: parseWarrantyMonthsOrNull(
-      confirmedByField.get("warranty_duration"),
-    ),
+    purchase_date: purchaseDate,
+    warranty_duration_months: warrantyDurationMonths,
+    warranty_start_rule:
+      parsed.data.itemType === "product" ? warrantyStartRule : null,
+    warranty_expiry_date: computedWarranty?.expiryDate ?? null,
+    warranty_coverage_summary:
+      parsed.data.itemType === "product"
+        ? (confirmedByField.get("warranty_coverage") ?? null)
+        : null,
     billing_cycle: parsed.data.itemType === "subscription" ? billingCycle : null,
     next_renewal_date:
       parsed.data.itemType === "subscription"
-        ? parseIsoDateOrNull(confirmedByField.get("next_renewal_date"))
+        ? (computedSub?.nextRenewalDate ?? nextRenewalCandidate)
+        : null,
+    cancellation_terms:
+      parsed.data.itemType === "subscription"
+        ? (confirmedByField.get("cancellation_terms") ?? null)
         : null,
     status: "active" as const,
   };
@@ -826,7 +891,7 @@ export async function confirmDocumentToVault(
       .select("*")
       .single();
     if (error || !data) throw mapPostgresError(error ?? {}, "updating vault item");
-    savedVaultItem = data as VaultItemRow;
+    savedVaultItem = normalizeVaultItemRow(data as VaultItemRow);
   } else {
     const { data, error } = await supabase
       .from("vault_items")
@@ -834,7 +899,7 @@ export async function confirmDocumentToVault(
       .select("*")
       .single();
     if (error || !data) throw mapPostgresError(error ?? {}, "creating vault item");
-    savedVaultItem = data as VaultItemRow;
+    savedVaultItem = normalizeVaultItemRow(data as VaultItemRow);
   }
 
   // Link confirmed evidence rows to the trusted vault record.
@@ -844,6 +909,17 @@ export async function confirmDocumentToVault(
     .eq("document_id", doc.id)
     .eq("user_id", doc.user_id)
     .eq("review_status", "confirmed");
+
+  await syncDeadlinesForVaultItem({
+    userId: doc.user_id,
+    item: savedVaultItem,
+    evidenceRows: evidence.map((row) =>
+      row.review_status === "confirmed"
+        ? { ...row, vault_item_id: savedVaultItem.id }
+        : row,
+    ),
+    timezone: userTimezone,
+  });
 
   const hasRemainingUnconfirmed = evidence.some(
     (r) => r.review_status === "pending" || r.review_status === "rejected",

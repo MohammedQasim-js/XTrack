@@ -20,6 +20,7 @@ import {
   createEvidenceSchema,
   createReminderEventSchema,
   updateActionDraftStatusSchema,
+  updateDeadlineStatusSchema,
 } from "@/lib/validation/domain";
 import { mapPostgresError, ServiceError } from "@/server/services/errors";
 import { requireServiceUser } from "@/server/services/session";
@@ -109,12 +110,51 @@ export async function createDeadline(rawInput: unknown): Promise<DeadlineRow> {
       due_at: input.dueAt,
       status: input.status,
       source_evidence_id: input.sourceEvidenceId ?? null,
+      origin: input.origin,
+      title: input.title ?? null,
     })
     .select("*")
     .single();
 
   if (error || !data) throw mapPostgresError(error ?? {}, "creating deadline");
   return data as DeadlineRow;
+}
+
+export async function updateDeadlineStatus(
+  rawInput: unknown,
+): Promise<DeadlineRow> {
+  const user = await requireServiceUser();
+  const parsed = updateDeadlineStatusSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ServiceError("VALIDATION_ERROR", "Invalid deadline update.", 400);
+  }
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("deadlines")
+    .update({ status: parsed.data.status })
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !data) throw mapPostgresError(error ?? {}, "updating deadline");
+  return data as DeadlineRow;
+}
+
+export async function deleteDeadline(id: string): Promise<void> {
+  const user = await requireServiceUser();
+  const parsedId = z.uuid().safeParse(id);
+  if (!parsedId.success) {
+    throw new ServiceError("VALIDATION_ERROR", "Invalid deadline ID.", 400);
+  }
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("deadlines")
+    .delete()
+    .eq("id", parsedId.data)
+    .eq("user_id", user.id);
+
+  if (error) throw mapPostgresError(error, "deleting deadline");
 }
 
 export async function listCases(): Promise<CaseRow[]> {
