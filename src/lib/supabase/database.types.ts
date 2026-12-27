@@ -3,6 +3,7 @@
  * - supabase/migrations/20261227000001_initial_xtrack_schema.sql
  * - supabase/migrations/20261227000002_document_ingestion_pipeline.sql
  * - supabase/migrations/20261227000003_ownership_vault_rules.sql
+ * - supabase/migrations/20261227000004_agent_orchestrator_states.sql
  *
  * Replace or regenerate with `supabase gen types typescript` once linked to a
  * live Supabase project.
@@ -104,11 +105,18 @@ export type DraftStatusValue =
   | "archived";
 
 export type AgentRunStatusValue =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  | "RECEIVED"
+  | "CLASSIFIED"
+  | "CONTEXT_RETRIEVED"
+  | "EVIDENCE_CHECKED"
+  | "NEEDS_INFORMATION"
+  | "READY_FOR_DRAFT"
+  | "PENDING_APPROVAL"
+  | "APPROVED_FOR_EXPORT"
+  | "EXPORTED"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
 
 export type ReminderStatusValue =
   | "scheduled"
@@ -244,8 +252,12 @@ export type AgentRunRow = {
   execution_steps: Json[];
   decision_results: { [key: string]: Json | undefined };
   status: AgentRunStatusValue;
+  last_successful_stage: AgentRunStatusValue | null;
+  error_code: string | null;
+  error_message: string | null;
   started_at: string;
   completed_at: string | null;
+  updated_at: string;
 };
 
 export type ReminderEventRow = {
@@ -504,14 +516,23 @@ export interface Database {
           execution_steps?: Json[];
           decision_results?: { [key: string]: Json | undefined };
           status?: AgentRunStatusValue;
+          last_successful_stage?: AgentRunStatusValue | null;
+          error_code?: string | null;
+          error_message?: string | null;
           started_at?: string;
           completed_at?: string | null;
+          updated_at?: string;
         };
         Update: {
+          intent?: string;
           execution_steps?: Json[];
           decision_results?: { [key: string]: Json | undefined };
           status?: AgentRunStatusValue;
+          last_successful_stage?: AgentRunStatusValue | null;
+          error_code?: string | null;
+          error_message?: string | null;
           completed_at?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };

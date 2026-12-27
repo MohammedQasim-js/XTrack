@@ -76,13 +76,42 @@ export const updateActionDraftStatusSchema = z.object({
   status: z.enum(["pending_review", "approved", "exported", "archived"]),
 });
 
+export const agentRunStatusSchema = z.enum([
+  "RECEIVED",
+  "CLASSIFIED",
+  "CONTEXT_RETRIEVED",
+  "EVIDENCE_CHECKED",
+  "NEEDS_INFORMATION",
+  "READY_FOR_DRAFT",
+  "PENDING_APPROVAL",
+  "APPROVED_FOR_EXPORT",
+  "EXPORTED",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
+
 export const createAgentRunSchema = z.object({
-  intent: z.string().trim().min(1).max(1000),
+  intent: z.string().trim().min(1).max(200),
   executionSteps: z.array(z.unknown()).default([]),
   decisionResults: z.record(z.string(), z.unknown()).default({}),
-  status: z
-    .enum(["pending", "running", "completed", "failed", "cancelled"])
-    .default("pending"),
+  status: agentRunStatusSchema.default("RECEIVED"),
+  lastSuccessfulStage: agentRunStatusSchema.nullable().optional(),
+  errorCode: z.string().trim().max(120).nullable().optional(),
+  errorMessage: z.string().trim().max(500).nullable().optional(),
+  completedAt: z.iso.datetime().nullable().optional(),
+});
+
+export const updateAgentRunSchema = z.object({
+  id: z.uuid(),
+  intent: z.string().trim().min(1).max(200).optional(),
+  executionSteps: z.array(z.unknown()).optional(),
+  decisionResults: z.record(z.string(), z.unknown()).optional(),
+  status: agentRunStatusSchema.optional(),
+  lastSuccessfulStage: agentRunStatusSchema.nullable().optional(),
+  errorCode: z.string().trim().max(120).nullable().optional(),
+  errorMessage: z.string().trim().max(500).nullable().optional(),
+  completedAt: z.iso.datetime().nullable().optional(),
 });
 
 export const createReminderEventSchema = z.object({

@@ -6,6 +6,7 @@ import type {
   ActionDraftRow,
   AgentRunRow,
   CaseRow,
+  Database,
   DeadlineRow,
   EvidenceRow,
   Json,
@@ -20,6 +21,7 @@ import {
   createEvidenceSchema,
   createReminderEventSchema,
   updateActionDraftStatusSchema,
+  updateAgentRunSchema,
   updateDeadlineStatusSchema,
 } from "@/lib/validation/domain";
 import { mapPostgresError, ServiceError } from "@/server/services/errors";
@@ -298,11 +300,74 @@ export async function createAgentRun(rawInput: unknown): Promise<AgentRunRow> {
         [key: string]: Json | undefined;
       },
       status: parsed.data.status,
+      last_successful_stage: parsed.data.lastSuccessfulStage ?? null,
+      error_code: parsed.data.errorCode ?? null,
+      error_message: parsed.data.errorMessage ?? null,
+      completed_at: parsed.data.completedAt ?? null,
     })
     .select("*")
     .single();
 
   if (error || !data) throw mapPostgresError(error ?? {}, "creating agent run");
+  return data as AgentRunRow;
+}
+
+export async function getAgentRunById(id: string): Promise<AgentRunRow | null> {
+  const user = await requireServiceUser();
+  const parsedId = z.uuid().safeParse(id);
+  if (!parsedId.success) return null;
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("agent_runs")
+    .select("*")
+    .eq("id", parsedId.data)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error) throw mapPostgresError(error, "loading agent run");
+  return (data as AgentRunRow | null) ?? null;
+}
+
+export async function updateAgentRun(rawInput: unknown): Promise<AgentRunRow> {
+  const user = await requireServiceUser();
+  const parsed = updateAgentRunSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ServiceError("VALIDATION_ERROR", "Invalid agent run update.", 400);
+  }
+  const patch: Database["public"]["Tables"]["agent_runs"]["Update"] = {};
+  if (parsed.data.intent !== undefined) patch.intent = parsed.data.intent;
+  if (parsed.data.executionSteps !== undefined) {
+    patch.execution_steps = parsed.data.executionSteps as Json[];
+  }
+  if (parsed.data.decisionResults !== undefined) {
+    patch.decision_results = parsed.data.decisionResults as {
+      [key: string]: Json | undefined;
+    };
+  }
+  if (parsed.data.status !== undefined) patch.status = parsed.data.status;
+  if (parsed.data.lastSuccessfulStage !== undefined) {
+    patch.last_successful_stage = parsed.data.lastSuccessfulStage;
+  }
+  if (parsed.data.errorCode !== undefined) {
+    patch.error_code = parsed.data.errorCode;
+  }
+  if (parsed.data.errorMessage !== undefined) {
+    patch.error_message = parsed.data.errorMessage;
+  }
+  if (parsed.data.completedAt !== undefined) {
+    patch.completed_at = parsed.data.completedAt;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("agent_runs")
+    .update(patch)
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !data) throw mapPostgresError(error ?? {}, "updating agent run");
   return data as AgentRunRow;
 }
 

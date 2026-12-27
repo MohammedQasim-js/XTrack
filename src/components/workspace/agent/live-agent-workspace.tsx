@@ -1,10 +1,11 @@
 "use client";
 
 import {
-  Archive,
   ArrowRight,
-  CalendarClock,
+  Bell,
+  CheckCircle2,
   CircleAlert,
+  CircleDashed,
   CircleHelp,
   CornerDownLeft,
   FilePenLine,
@@ -14,10 +15,9 @@ import {
   RotateCcw,
   ShieldQuestion,
   Sparkles,
-  TriangleAlert,
   Wrench,
   X,
-  type LucideIcon,
+  XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,78 +31,73 @@ import {
 } from "react";
 
 import type {
-  AgentClarificationCard,
-  AgentEvidenceItem,
-  AgentToolExecution,
-} from "@/app/api/ai/agent/route";
+  AgentExecutionEvent,
+  OrchestratorResponse,
+} from "@/lib/agent/types";
+import { SUGGESTED_PROMPTS, takeAgentPrompt } from "@/lib/agent-prompt";
+import type { UserIntentKey } from "@/lib/ai/decision-schemas";
+import { formatDate } from "@/lib/format";
+import type { AgentRunRow } from "@/lib/supabase/database.types";
+import type { StatusTone } from "@/types";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/button";
 import { FloatingAgentPanel } from "@/components/ui/floating-agent-panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { WorkspacePanel } from "@/components/workspace/panel";
-import { SUGGESTED_PROMPTS, takeAgentPrompt } from "@/lib/agent-prompt";
-import { formatDate } from "@/lib/format";
-import type { AgentRunRow } from "@/lib/supabase/database.types";
-
-interface AgentTurnResponse {
-  aiMode: "live" | "fallback" | "unconfigured";
-  model: string | null;
-  requestId: string | null;
-  intentKey: string;
-  intentAnswered: boolean;
-  intentConfidence: number | null;
-  isCancellation: {
-    answered: boolean;
-    probabilityTrue: number | null;
-  };
-  aiWarning: string | null;
-  summary: string;
-  tools: AgentToolExecution[];
-  evidence: AgentEvidenceItem[];
-  clarifications: AgentClarificationCard[];
-  durationMs: number;
-  cooldownSeconds: number;
-}
 
 interface ConversationTurn {
   id: number;
   prompt: string;
-  response?: AgentTurnResponse;
+  response?: OrchestratorResponse;
   error?: string;
 }
 
-const TOOL_ICONS: Record<AgentToolExecution["id"], LucideIcon> = {
-  vault_lookup: Archive,
-  evidence_search: FileSearch,
-  deadline_check: CalendarClock,
-  draft_builder: FilePenLine,
+const STATE_TONE: Record<string, StatusTone> = {
+  RECEIVED: "neutral",
+  CLASSIFIED: "info",
+  CONTEXT_RETRIEVED: "info",
+  EVIDENCE_CHECKED: "info",
+  NEEDS_INFORMATION: "warning",
+  READY_FOR_DRAFT: "info",
+  PENDING_APPROVAL: "warning",
+  APPROVED_FOR_EXPORT: "success",
+  EXPORTED: "success",
+  COMPLETED: "success",
+  FAILED: "danger",
+  CANCELLED: "neutral",
 };
 
-const DEFAULT_TOOLS: Array<{
-  id: AgentToolExecution["id"];
-  label: string;
-  description: string;
-}> = [
-  {
-    id: "vault_lookup",
-    label: "Vault lookup",
-    description: "Reads your products and subscriptions under RLS.",
-  },
-  {
-    id: "evidence_search",
-    label: "Document evidence search",
-    description: "Reads your uploaded documents and evidence rows.",
-  },
-  {
-    id: "deadline_check",
-    label: "Timeline deadline check",
-    description: "Checks upcoming deadlines and 30-day renewals.",
-  },
-  {
-    id: "draft_builder",
-    label: "Draft builder",
-    description: "Never runs automatically. Opens Draft Center for review.",
-  },
-];
+function EventIcon({ status }: { status: AgentExecutionEvent["status"] }) {
+  if (status === "done") {
+    return (
+      <CheckCircle2
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-[#5eead4]"
+      />
+    );
+  }
+  if (status === "waiting") {
+    return (
+      <CircleDashed
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
+      />
+    );
+  }
+  if (status === "failed") {
+    return (
+      <XCircle
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
+      />
+    );
+  }
+  return (
+    <CircleDashed
+      aria-hidden="true"
+      className="mt-0.5 size-4 shrink-0 text-ink-subtle"
+    />
+  );
+}
 
 export function LiveAgentWorkspace({
   aiConfigured,
@@ -121,12 +116,11 @@ export function LiveAgentWorkspace({
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [running, setRunning] = useState(false);
   const [cooldownLeft, setCooldownLeft] = useState(0);
-  const [latestResult, setLatestResult] = useState<AgentTurnResponse | null>(
+  const [latestResult, setLatestResult] = useState<OrchestratorResponse | null>(
     null,
   );
   const [recentRuns, setRecentRuns] = useState<AgentRunRow[]>(initialRuns);
 
-  // Pick up any prompt staged from Overview, Vault, or Draft Center without auto-sending.
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const pending = takeAgentPrompt();
@@ -139,7 +133,6 @@ export function LiveAgentWorkspace({
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
-  // Tick down the rate-limit cooldown timer safely in the browser.
   useEffect(() => {
     if (cooldownLeft <= 0) return;
     const timer = window.setInterval(() => {
@@ -148,13 +141,25 @@ export function LiveAgentWorkspace({
     return () => window.clearInterval(timer);
   }, [cooldownLeft]);
 
-  const submitPrompt = async () => {
-    const trimmed = input.trim();
-    if (!trimmed || running || cooldownLeft > 0) return;
+  const executePrompt = async (params: {
+    message: string;
+    selectedVaultItemId?: string | null;
+    manualIntent?: UserIntentKey | null;
+    displayLabel?: string;
+  }) => {
+    const trimmed = params.message.trim();
+    if (!trimmed || running) return;
+    // Cooldown applies only to live OpenRouter requests (not manual continuations).
+    if (!params.manualIntent && cooldownLeft > 0) return;
 
     const turnId = nextTurnId.current++;
-    setTurns((prev) => [...prev, { id: turnId, prompt: trimmed }]);
-    setInput("");
+    setTurns((prev) => [
+      ...prev,
+      { id: turnId, prompt: params.displayLabel ?? trimmed },
+    ]);
+    if (!params.selectedVaultItemId && !params.manualIntent) {
+      setInput("");
+    }
     setStagedBanner(false);
     setRunning(true);
 
@@ -162,7 +167,11 @@ export function LiveAgentWorkspace({
       const res = await fetch("/api/ai/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({
+          message: trimmed,
+          selectedVaultItemId: params.selectedVaultItemId ?? null,
+          manualIntent: params.manualIntent ?? null,
+        }),
       });
 
       if (res.status === 401) {
@@ -170,23 +179,64 @@ export function LiveAgentWorkspace({
         return;
       }
 
-      const body = (await res.json()) as Partial<AgentTurnResponse> & {
-        error?: string;
+      const body = (await res.json()) as Partial<OrchestratorResponse> & {
+        error?: string | { message?: string };
         retryAfterSeconds?: number;
       };
 
       if (res.status === 429) {
-        if (typeof body.retryAfterSeconds === "number") {
-          setCooldownLeft(Math.max(1, body.retryAfterSeconds));
-        }
+        const retrySecs =
+          typeof body.retryAfterSeconds === "number"
+            ? Math.max(1, body.retryAfterSeconds)
+            : 10;
+        setCooldownLeft(retrySecs);
+        const msg =
+          typeof body.error === "string"
+            ? body.error
+            : "Rate limit reached. Wait a moment or continue manually.";
         setTurns((prev) =>
           prev.map((t) =>
             t.id === turnId
               ? {
                   ...t,
-                  error:
-                    body.error ??
-                    "Rate limit reached. Wait a few seconds before trying again.",
+                  response: {
+                    runId: null,
+                    status: "FAILED",
+                    lastSuccessfulStage: "RECEIVED",
+                    aiMode: "failed",
+                    model: null,
+                    requestId: null,
+                    intentKey: null,
+                    intentConfidence: null,
+                    isCancellation: { answered: false, probabilityTrue: null },
+                    summary: msg,
+                    events: [],
+                    toolsRun: [],
+                    evidence: [],
+                    clarification: null,
+                    createdCase: null,
+                    createdDraft: null,
+                    createdReminder: null,
+                    error: {
+                      code: "RATE_LIMITED",
+                      message: msg,
+                      retryable: true,
+                    },
+                    canRetry: true,
+                    manualContinuationIntents: [
+                      { intent: "warranty_check", label: "Check warranty" },
+                      { intent: "claim_draft", label: "Prepare claim draft" },
+                      { intent: "renewal_query", label: "Check renewals" },
+                      {
+                        intent: "cancellation_draft",
+                        label: "Prepare cancellation draft",
+                      },
+                      { intent: "document_lookup", label: "Find documents" },
+                      { intent: "create_reminder", label: "Create reminder" },
+                    ],
+                    durationMs: 0,
+                    cooldownSeconds: retrySecs,
+                  },
                 }
               : t,
           ),
@@ -194,36 +244,45 @@ export function LiveAgentWorkspace({
         return;
       }
 
-      if (!res.ok || !body.summary || !body.tools) {
+      if (!res.ok || !body.summary || !body.status) {
+        const msg =
+          typeof body.error === "string"
+            ? body.error
+            : "Unable to execute agent workflow.";
         setTurns((prev) =>
-          prev.map((t) =>
-            t.id === turnId
-              ? { ...t, error: body.error ?? "Unable to process request." }
-              : t,
-          ),
+          prev.map((t) => (t.id === turnId ? { ...t, error: msg } : t)),
         );
         return;
       }
 
-      const result = body as AgentTurnResponse;
+      const result = body as OrchestratorResponse;
       setLatestResult(result);
-      setCooldownLeft(Math.max(1, result.cooldownSeconds || 10));
+      if (result.cooldownSeconds > 0 && !params.manualIntent) {
+        setCooldownLeft(result.cooldownSeconds);
+      }
       setTurns((prev) =>
         prev.map((t) => (t.id === turnId ? { ...t, response: result } : t)),
       );
       setRecentRuns((prev) => [
         {
-          id: result.requestId ?? `local-${turnId}`,
+          id: result.runId ?? `run-${turnId}`,
           user_id: "",
-          intent: result.intentKey,
+          intent: result.intentKey ?? "classification_failed",
           execution_steps: [],
           decision_results: {},
-          status: "completed",
+          status: result.status,
+          last_successful_stage: result.lastSuccessfulStage,
+          error_code: result.error?.code ?? null,
+          error_message: result.error?.message ?? null,
           started_at: new Date().toISOString(),
           completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         },
-        ...prev.slice(0, 4),
+        ...prev.slice(0, 6),
       ]);
+      if (result.createdDraft || result.createdReminder || result.createdCase) {
+        router.refresh();
+      }
     } catch {
       setTurns((prev) =>
         prev.map((t) =>
@@ -239,13 +298,13 @@ export function LiveAgentWorkspace({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void submitPrompt();
+    void executePrompt({ message: input });
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      void submitPrompt();
+      void executePrompt({ message: input });
     }
   };
 
@@ -258,8 +317,8 @@ export function LiveAgentWorkspace({
   const isBlocked = running || cooldownLeft > 0;
 
   return (
-    <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.85fr)]">
-      {/* Conversational Workspace */}
+    <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.85fr)]">
+      {/* Conversational Orchestrator Workspace */}
       <section
         aria-labelledby={`${inputId}-heading`}
         className="xt-glass xt-glass-agent relative flex min-w-0 flex-col overflow-hidden rounded-[1.75rem]"
@@ -276,18 +335,18 @@ export function LiveAgentWorkspace({
             </span>
             <div className="min-w-0">
               <h2 id={`${inputId}-heading`} className="xt-heading-3">
-                Conversation workspace
+                Stateful Agent Orchestrator
               </h2>
               <p className="xt-caption mt-1 text-ink-muted">
-                Powered by Perplexity Decider V1.3 and grounded strictly in your
-                Supabase records.
+                One central orchestrator routing into deterministic playbooks
+                and Zod-validated, user-scoped tools.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone={aiConfigured ? "success" : "warning"} dot>
-              {aiConfigured ? "Connected · Decider V1.3" : "API key missing"}
+              {aiConfigured ? "Connected · Decider V1.3" : "Manual mode (no key)"}
             </StatusBadge>
             {turns.length > 0 ? (
               <button
@@ -305,30 +364,30 @@ export function LiveAgentWorkspace({
           </div>
         </div>
 
-        {/* Honest rate-limit notice */}
         <div className="relative border-b border-line bg-xtrack-midnight/40 px-5 py-3 sm:px-6">
           <p className="xt-caption text-ink-muted">
-            Rate-limit guard: <strong className="text-ink">1 call per turn</strong>{" "}
-            (no burst retries), <strong className="text-ink">10s cooldown</strong>,{" "}
-            max 5 requests/min per account. Falls back to direct vault lookup if
-            OpenRouter returns 429.
+            Guardrails: <strong className="text-ink">1 Decider call/turn</strong>{" "}
+            (10s cooldown, 5/min). No arbitrary tool names, SQL, emails, or
+            external submissions. Subscriptions stay{" "}
+            <strong className="text-ink">ACTIVE</strong> until you confirm
+            cancellation.
           </p>
         </div>
 
         {/* Thread */}
-        <div className="xt-scroll relative min-h-[20rem] flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-6">
+        <div className="xt-scroll relative min-h-[22rem] flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-6">
           {turns.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center py-6 text-center">
               <span className="inline-flex size-14 items-center justify-center rounded-2xl border border-line bg-xtrack-deep-teal/40 text-xtrack-orange">
                 <Sparkles aria-hidden="true" className="size-6" />
               </span>
               <h3 className="xt-heading-3 mt-5">
-                Ask about your vault, warranties, or renewals
+                Start a bounded, evidence-first workflow
               </h3>
               <p className="xt-body-sm mt-2 max-w-md text-ink-muted">
-                Perplexity Decider classifies your intent and cancellation flag,
-                then XTrack runs real RLS-scoped lookups against your Supabase
-                tables. Nothing is ever fabricated or modified automatically.
+                Ask about a broken product, warranty period, upcoming renewal,
+                or cancellation draft. Every step reflects actual tool execution
+                against your Supabase account.
               </p>
 
               <div className="mt-6 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
@@ -355,7 +414,7 @@ export function LiveAgentWorkspace({
                   <div className="flex justify-end">
                     <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-xtrack-primary/50 bg-xtrack-primary/25 px-4 py-3">
                       <p className="xt-meta mb-1 text-[0.6rem] text-ink-subtle">
-                        You · Prompt #{turn.id}
+                        You · Turn #{turn.id}
                       </p>
                       <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
                         {turn.prompt}
@@ -380,23 +439,23 @@ export function LiveAgentWorkspace({
                     </div>
                   ) : turn.response ? (
                     <div className="flex justify-start">
-                      <div className="max-w-[92%] space-y-2.5 rounded-2xl rounded-tl-md border border-line bg-xtrack-midnight/75 px-4 py-3.5">
+                      <div className="w-full max-w-[95%] space-y-3 rounded-2xl rounded-tl-md border border-line bg-xtrack-midnight/80 px-4 py-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge
-                            tone={
-                              turn.response.aiMode === "live"
-                                ? "success"
-                                : "warning"
-                            }
+                            tone={STATE_TONE[turn.response.status] ?? "neutral"}
                             dot
                           >
-                            {turn.response.aiMode === "live"
-                              ? `Decider: ${turn.response.intentKey}`
-                              : `Fallback: ${turn.response.intentKey}`}
+                            {turn.response.status}
                           </StatusBadge>
+                          {turn.response.intentKey ? (
+                            <StatusBadge tone="info">
+                              {turn.response.aiMode === "live"
+                                ? `Decider: ${turn.response.intentKey}`
+                                : `Manual: ${turn.response.intentKey}`}
+                            </StatusBadge>
+                          ) : null}
                           {turn.response.intentConfidence !== null ? (
                             <span className="xt-tabular text-xs text-ink-subtle">
-                              Confidence{" "}
                               {Math.round(turn.response.intentConfidence * 100)}%
                             </span>
                           ) : null}
@@ -405,53 +464,157 @@ export function LiveAgentWorkspace({
                           </span>
                         </div>
 
-                        {turn.response.aiWarning ? (
-                          <p className="flex items-start gap-2 rounded-xl border border-xtrack-orange/35 bg-xtrack-orange/[0.08] px-3 py-2 text-xs text-ink-muted">
-                            <TriangleAlert
-                              aria-hidden="true"
-                              className="mt-0.5 size-3.5 shrink-0 text-xtrack-orange"
-                            />
-                            <span>{turn.response.aiWarning}</span>
-                          </p>
-                        ) : null}
-
                         <p className="text-sm leading-relaxed text-ink">
                           {turn.response.summary}
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
-                          <Link
-                            href="/vault"
-                            className="text-xs font-semibold text-xtrack-orange hover:underline"
-                          >
-                            Open My Vault
-                          </Link>
-                          <Link
-                            href="/documents"
-                            className="text-xs font-medium text-ink-muted hover:text-ink hover:underline"
-                          >
-                            Documents
-                          </Link>
-                          <Link
-                            href="/timeline"
-                            className="text-xs font-medium text-ink-muted hover:text-ink hover:underline"
-                          >
-                            Timeline
-                          </Link>
-                          <Link
-                            href="/drafts"
-                            className="text-xs font-medium text-ink-muted hover:text-ink hover:underline"
-                          >
-                            Draft Center
-                          </Link>
-                        </div>
+                        {/* Candidate disambiguation buttons (multiple matches) */}
+                        {turn.response.clarification?.candidates &&
+                        turn.response.clarification.candidates.length > 0 ? (
+                          <div className="rounded-2xl border border-xtrack-orange/35 bg-xtrack-orange/[0.07] p-3.5">
+                            <p className="text-xs font-semibold text-ink">
+                              {turn.response.clarification.title}
+                            </p>
+                            <p className="xt-caption mt-1 text-ink-muted">
+                              {turn.response.clarification.question}
+                            </p>
+                            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                              {turn.response.clarification.candidates.map(
+                                (candidate) => (
+                                  <button
+                                    key={candidate.id}
+                                    type="button"
+                                    disabled={running}
+                                    onClick={() =>
+                                      void executePrompt({
+                                        message: turn.prompt,
+                                        selectedVaultItemId: candidate.id,
+                                        manualIntent:
+                                          turn.response?.intentKey ??
+                                          "warranty_check",
+                                        displayLabel: `Selected: ${candidate.name}`,
+                                      })
+                                    }
+                                    className="flex flex-col rounded-xl border border-line bg-white/[0.05] px-3 py-2 text-left text-xs transition-colors hover:border-xtrack-orange/50 hover:bg-white/[0.1]"
+                                  >
+                                    <span className="font-semibold text-ink">
+                                      {candidate.name}
+                                    </span>
+                                    <span className="text-ink-subtle">
+                                      {candidate.merchant ?? candidate.itemType} ·{" "}
+                                      {candidate.readinessLabel}
+                                    </span>
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {/* Created draft preview */}
+                        {turn.response.createdDraft ? (
+                          <div className="rounded-2xl border border-xtrack-primary/50 bg-xtrack-primary/15 p-3.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="flex items-center gap-1.5 font-semibold text-ink">
+                                <FilePenLine
+                                  aria-hidden="true"
+                                  className="size-3.5 text-xtrack-orange"
+                                />
+                                {turn.response.createdDraft.subject}
+                              </p>
+                              <StatusBadge tone="warning">
+                                {turn.response.createdDraft.status}
+                              </StatusBadge>
+                            </div>
+                            <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap text-ink-muted">
+                              {turn.response.createdDraft.draftContent}
+                            </p>
+                            <div className="mt-2.5 flex flex-wrap gap-3">
+                              <Link
+                                href="/drafts"
+                                className="font-semibold text-xtrack-orange hover:underline"
+                              >
+                                Review, approve or export in Draft Center →
+                              </Link>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {/* Created reminder notice */}
+                        {turn.response.createdReminder ? (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white/[0.04] px-3 py-2 text-xs text-ink-muted">
+                            <span className="flex items-center gap-1.5">
+                              <Bell
+                                aria-hidden="true"
+                                className="size-3.5 text-xtrack-orange"
+                              />
+                              In-app reminder scheduled for{" "}
+                              {formatDate(
+                                turn.response.createdReminder.scheduledFor.slice(
+                                  0,
+                                  10,
+                                ),
+                              )}
+                            </span>
+                            <Link
+                              href="/timeline"
+                              className="font-semibold text-xtrack-orange hover:underline"
+                            >
+                              Timeline →
+                            </Link>
+                          </div>
+                        ) : null}
+
+                        {/* Failure recovery: retry + manual continuation */}
+                        {turn.response.status === "FAILED" ? (
+                          <div className="rounded-2xl border border-xtrack-orange/40 bg-xtrack-orange/[0.09] p-3.5 text-xs">
+                            <p className="font-semibold text-ink">
+                              Last successful stage:{" "}
+                              {turn.response.lastSuccessfulStage ?? "RECEIVED"}
+                            </p>
+                            <div className="mt-2.5 flex flex-wrap gap-2">
+                              {turn.response.canRetry ? (
+                                <SecondaryButton
+                                  size="sm"
+                                  disabled={running || cooldownLeft > 0}
+                                  onClick={() =>
+                                    void executePrompt({ message: turn.prompt })
+                                  }
+                                >
+                                  {cooldownLeft > 0
+                                    ? `Retry in ${cooldownLeft}s`
+                                    : "Retry with Decider"}
+                                </SecondaryButton>
+                              ) : null}
+                              {turn.response.manualContinuationIntents.map(
+                                (option) => (
+                                  <button
+                                    key={option.intent}
+                                    type="button"
+                                    disabled={running}
+                                    onClick={() =>
+                                      void executePrompt({
+                                        message: turn.prompt,
+                                        manualIntent: option.intent,
+                                        displayLabel: `${option.label}: ${turn.prompt}`,
+                                      })
+                                    }
+                                    className="rounded-full border border-line bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-xtrack-orange/45 hover:bg-white/[0.1]"
+                                  >
+                                    {option.label}
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   ) : (
                     <div className="flex justify-start">
                       <div className="inline-flex items-center gap-2 rounded-2xl border border-line bg-xtrack-midnight/60 px-4 py-3 text-sm text-ink-muted">
                         <LoaderCircle className="size-4 animate-spin text-xtrack-orange" />
-                        Classifying intent and querying your vault…
+                        Running orchestrator playbook…
                       </div>
                     </div>
                   )}
@@ -468,9 +631,7 @@ export function LiveAgentWorkspace({
         >
           {stagedBanner ? (
             <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-xtrack-orange/35 bg-xtrack-orange/[0.08] px-3 py-2 text-xs text-ink-muted">
-              <span>
-                Prompt pre-filled from another screen. Review it before running.
-              </span>
+              <span>Prompt pre-filled. Review it before running.</span>
               <button
                 type="button"
                 aria-label="Dismiss notice"
@@ -508,15 +669,15 @@ export function LiveAgentWorkspace({
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about a warranty, upcoming renewal, or missing document…"
+            placeholder="e.g. My wireless headphones have stopped working on the left side. Check my warranty."
             className="xt-input resize-none text-sm"
           />
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="xt-caption text-ink-subtle">
               {cooldownLeft > 0
-                ? `Cooldown active (${cooldownLeft}s) to stay within rate limits.`
-                : "Press Enter to run, Shift+Enter for a new line. Max 1 API call per turn."}
+                ? `Cooldown active (${cooldownLeft}s) for OpenRouter rate-limit protection.`
+                : "Press Enter to run. Manual workflow continuation bypasses API limits."}
             </p>
             <PrimaryButton
               type="submit"
@@ -534,124 +695,87 @@ export function LiveAgentWorkspace({
                 ? "Running…"
                 : cooldownLeft > 0
                   ? `Wait ${cooldownLeft}s`
-                  : "Run check"}
+                  : "Run workflow"}
             </PrimaryButton>
           </div>
         </form>
       </section>
 
-      {/* Side inspection column */}
+      {/* Side Execution Trace & Evidence Column */}
       <div className="flex min-w-0 flex-col gap-5 xl:sticky xl:top-28 xl:self-start">
-        <FloatingAgentPanel title="Agent execution panel" eyebrow="Run status">
+        <FloatingAgentPanel title="Agent activity" eyebrow="Live trace">
           <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
-            <span className="xt-caption text-ink-muted">Runtime state</span>
+            <span className="xt-caption text-ink-muted">State machine</span>
             <StatusBadge
               tone={
                 running
                   ? "info"
-                  : latestResult?.aiMode === "live"
-                    ? "success"
-                    : latestResult?.aiMode === "fallback"
-                      ? "warning"
-                      : "neutral"
+                  : latestResult
+                    ? (STATE_TONE[latestResult.status] ?? "neutral")
+                    : "neutral"
               }
               dot
             >
-              {running
-                ? "Running"
-                : latestResult?.aiMode === "live"
-                  ? "Completed · Live"
-                  : latestResult?.aiMode === "fallback"
-                    ? "Fallback used"
-                    : "Idle"}
+              {running ? "RUNNING" : (latestResult?.status ?? "IDLE")}
             </StatusBadge>
           </div>
-          <dl className="mt-3 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-subtle">Model</dt>
-              <dd className="max-w-[60%] truncate font-medium text-ink">
-                {latestResult?.model ?? "perplexity/pplx-decider-v1.3:free"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-subtle">Last request ID</dt>
-              <dd className="max-w-[60%] truncate font-mono text-[0.7rem] text-ink-muted">
-                {latestResult?.requestId ?? "None"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-subtle">Intent</dt>
-              <dd className="font-semibold text-ink">
-                {latestResult?.intentKey ?? "—"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-subtle">Cancellation flag</dt>
-              <dd className="xt-tabular text-ink-muted">
-                {latestResult?.isCancellation.answered &&
-                latestResult.isCancellation.probabilityTrue !== null
-                  ? `${Math.round(latestResult.isCancellation.probabilityTrue * 100)}%`
-                  : "—"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-subtle">Latency</dt>
-              <dd className="xt-tabular text-ink-muted">
-                {latestResult ? `${latestResult.durationMs}ms` : "—"}
-              </dd>
-            </div>
-          </dl>
+
+          {!latestResult || latestResult.events.length === 0 ? (
+            <p className="mt-3 text-xs text-ink-muted">
+              Only actual application execution steps appear here after a run.
+              No hidden reasoning is fabricated.
+            </p>
+          ) : (
+            <ol className="mt-3 space-y-2.5 text-xs">
+              {latestResult.events.map((ev) => (
+                <li key={ev.id} className="flex items-start gap-2">
+                  <EventIcon status={ev.status} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">{ev.label}</span>
+                      <span className="xt-tabular shrink-0 text-[0.65rem] text-ink-subtle">
+                        {ev.durationMs}ms
+                      </span>
+                    </div>
+                    <p className="text-ink-muted">{ev.detail}</p>
+                    {ev.tool ? (
+                      <p className="font-mono text-[0.65rem] text-ink-subtle">
+                        tool: {ev.tool}
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
         </FloatingAgentPanel>
 
         <WorkspacePanel
-          title="Tool execution status"
-          description="Actual Supabase RLS reads performed on the last run."
+          title="Tools executed"
+          description="Registered application tools actually invoked on the last run."
           icon={Wrench}
           action={
             <StatusBadge tone="neutral">
-              {latestResult
-                ? `${latestResult.tools.filter((t) => t.status === "ran").length} ran`
-                : "0 ran"}
+              {latestResult?.toolsRun.length ?? 0} ran
             </StatusBadge>
           }
         >
-          <ul className="divide-y divide-line">
-            {(latestResult?.tools ?? DEFAULT_TOOLS).map((tool) => {
-              const Icon = TOOL_ICONS[tool.id];
-              const ran = "status" in tool && tool.status === "ran";
-              return (
-                <li
-                  key={tool.id}
-                  className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-line bg-white/[0.04] text-ink-subtle">
-                      <Icon aria-hidden="true" className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-ink">
-                        {tool.label}
-                      </p>
-                      <p className="xt-caption text-ink-subtle">
-                        {"summary" in tool ? tool.summary : tool.description}
-                      </p>
-                    </div>
-                  </div>
-                  <StatusBadge
-                    tone={ran ? "success" : "neutral"}
-                    className="shrink-0"
-                  >
-                    {ran ? `${tool.rowCount} rows` : "Not run"}
-                  </StatusBadge>
-                </li>
-              );
-            })}
-          </ul>
+          {!latestResult || latestResult.toolsRun.length === 0 ? (
+            <p className="xt-caption text-ink-muted">No tools executed yet.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {latestResult.toolsRun.map((tool, idx) => (
+                <StatusBadge key={`${tool}-${idx}`} tone="info">
+                  {tool}
+                </StatusBadge>
+              ))}
+            </div>
+          )}
         </WorkspacePanel>
 
         <WorkspacePanel
-          title="Retrieved evidence"
-          description="Real records matched from your vault and documents."
+          title="Evidence previews"
+          description="Real records retrieved from your vault and documents."
           icon={FileText}
           action={
             <StatusBadge tone="neutral">
@@ -667,10 +791,6 @@ export function LiveAgentWorkspace({
               />
               <p className="mt-2.5 text-sm font-medium text-ink">
                 No evidence retrieved yet
-              </p>
-              <p className="xt-caption mt-1 text-ink-muted">
-                Submit a prompt to inspect matching vault items, documents, and
-                evidence spans.
               </p>
             </div>
           ) : (
@@ -692,9 +812,11 @@ export function LiveAgentWorkspace({
                     </p>
                     {item.pageNumber != null || item.span ? (
                       <p className="xt-caption mt-1 text-[0.7rem] text-ink-subtle">
-                        {item.pageNumber != null ? `Page ${item.pageNumber}` : ""}
+                        {item.pageNumber != null
+                          ? `Page ${item.pageNumber}`
+                          : ""}
                         {item.span
-                          ? ` · Chars ${item.span[0]}–${item.span[1]}`
+                          ? ` · Span [${item.span[0]}, ${item.span[1]}]`
                           : ""}
                       </p>
                     ) : null}
@@ -705,68 +827,54 @@ export function LiveAgentWorkspace({
           )}
         </WorkspacePanel>
 
-        <WorkspacePanel
-          title="Clarification cards"
-          description="Ambiguities or unconfirmed records from your account."
-          icon={CircleHelp}
-          action={
-            <StatusBadge
-              tone={
-                (latestResult?.clarifications.length ?? 0) > 0
-                  ? "warning"
-                  : "neutral"
-              }
-            >
-              {latestResult?.clarifications.length ?? 0}
-            </StatusBadge>
-          }
-        >
-          {!latestResult || latestResult.clarifications.length === 0 ? (
-            <p className="xt-caption text-ink-muted">
-              No active clarifications returned from your last check.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {latestResult.clarifications.map((card) => (
-                <div
-                  key={card.id}
-                  className="rounded-2xl border border-xtrack-orange/35 bg-xtrack-orange/[0.07] p-3.5"
-                >
-                  <p className="flex items-start gap-2 text-sm font-semibold text-ink">
-                    <ShieldQuestion
-                      aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
-                    />
-                    <span>{card.title}</span>
-                  </p>
-                  <p className="xt-caption mt-1 text-ink-muted">
-                    {card.description}
-                  </p>
-                  <div className="mt-2.5">
-                    <SecondaryButton href={card.href} size="sm">
-                      {card.cta}
-                    </SecondaryButton>
-                  </div>
+        {latestResult?.clarification &&
+        !(
+          latestResult.clarification.candidates &&
+          latestResult.clarification.candidates.length > 0
+        ) ? (
+          <WorkspacePanel title="Clarification needed" icon={CircleHelp}>
+            <div className="rounded-2xl border border-xtrack-orange/35 bg-xtrack-orange/[0.07] p-3.5">
+              <p className="flex items-start gap-2 text-sm font-semibold text-ink">
+                <ShieldQuestion
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
+                />
+                <span>{latestResult.clarification.title}</span>
+              </p>
+              <p className="xt-caption mt-1 text-ink-muted">
+                {latestResult.clarification.question}
+              </p>
+              {latestResult.clarification.href ? (
+                <div className="mt-2.5">
+                  <SecondaryButton
+                    href={latestResult.clarification.href}
+                    size="sm"
+                  >
+                    {latestResult.clarification.cta ?? "Open details"}
+                  </SecondaryButton>
                 </div>
-              ))}
+              ) : null}
             </div>
-          )}
-        </WorkspacePanel>
+          </WorkspacePanel>
+        ) : null}
 
         {recentRuns.length > 0 ? (
-          <WorkspacePanel title="Recent runs" icon={Sparkles}>
+          <WorkspacePanel title="Persisted run history" icon={Sparkles}>
             <ul className="divide-y divide-line text-xs">
-              {recentRuns.slice(0, 5).map((run) => (
+              {recentRuns.slice(0, 6).map((run) => (
                 <li
                   key={run.id}
                   className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                 >
-                  <span className="truncate font-medium text-ink">
-                    {run.intent}
-                  </span>
-                  <span className="xt-tabular shrink-0 text-ink-subtle">
-                    {formatDate(run.started_at.slice(0, 10))}
-                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">{run.intent}</p>
+                    <p className="xt-tabular text-[0.65rem] text-ink-subtle">
+                      {formatDate(run.started_at.slice(0, 10))}
+                    </p>
+                  </div>
+                  <StatusBadge tone={STATE_TONE[run.status] ?? "neutral"}>
+                    {run.status}
+                  </StatusBadge>
                 </li>
               ))}
             </ul>
