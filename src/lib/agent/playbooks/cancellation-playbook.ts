@@ -370,7 +370,7 @@ export async function runCancellationPlaybook(params: {
     makeEvent(
       "READY_FOR_DRAFT",
       "Cancellation draft prepared",
-      "Saved in Draft Center as pending_review. Subscription remains ACTIVE.",
+      "Saved in Draft Center as PENDING_REVIEW. Subscription remains ACTIVE.",
       performance.now() - tDraft,
       "done",
       "create_cancellation_draft",

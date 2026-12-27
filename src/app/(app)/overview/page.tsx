@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import {
-  Archive,
   ArrowRight,
+  Bell,
   CalendarClock,
   CalendarDays,
   CircleAlert,
@@ -31,6 +31,7 @@ import {
   WorkspaceStateGate,
 } from "@/components/workspace/preview-state";
 import { StatCard } from "@/components/workspace/stat-card";
+import { isDraftOpenForReview } from "@/lib/drafts/approval-state-machine";
 import {
   countdownLabel,
   daysBetween,
@@ -39,7 +40,10 @@ import {
 } from "@/lib/format";
 import { getAuthenticatedUserDTO } from "@/lib/supabase/auth";
 import { listVaultItemsWithEvaluations } from "@/server/services/vault-service";
-import { listAgentRuns } from "@/server/services/workspace-records-service";
+import {
+  listAgentRuns,
+  listUnifiedActivityHistory,
+} from "@/server/services/workspace-records-service";
 
 export const metadata: Metadata = {
   title: "Overview",
@@ -54,15 +58,15 @@ const DEADLINE_LABELS: Record<string, string> = {
 
 async function OverviewContent() {
   const user = await getAuthenticatedUserDTO("/overview");
-  const [vaultBundle, agentRuns] = await Promise.all([
+  const [vaultBundle, agentRuns, activity] = await Promise.all([
     listVaultItemsWithEvaluations(),
     listAgentRuns(),
+    listUnifiedActivityHistory(12),
   ]);
 
   const {
     items: vaultItems,
     evaluations,
-    documents,
     evidence,
     deadlines,
     drafts,
@@ -75,22 +79,12 @@ async function OverviewContent() {
   const subscriptions = activeItems.filter(
     (item) => item.item_type === "subscription",
   );
-  const activeSubscriptions = subscriptions.filter(
-    (item) => item.status === "active" || item.status === "expiring",
+
+  // Live database KPI counts.
+  const pendingReviewDrafts = drafts.filter((d) =>
+    isDraftOpenForReview(d.status),
   ).length;
 
-  // Deterministic warranty counts (ONLY confirmed within_period, never guessing).
-  const warrantiesWithinPeriod = products.filter(
-    (item) => evaluations[item.id]?.warranty?.status === "within_period",
-  ).length;
-  const warrantiesUnknown = products.filter(
-    (item) => evaluations[item.id]?.warranty?.status === "unknown",
-  ).length;
-  const warrantiesExpired = products.filter(
-    (item) => evaluations[item.id]?.warranty?.status === "expired",
-  ).length;
-
-  // Upcoming renewals strictly from deterministic subscription evaluations.
   const upcomingRenewals = subscriptions.filter((item) => {
     const sub = evaluations[item.id]?.subscription;
     if (!sub || !sub.nextRenewalDate || sub.status === "canceled") return false;
@@ -98,18 +92,26 @@ async function OverviewContent() {
     return days >= 0 && days <= 30;
   }).length;
 
+  const upcomingWarrantyExpiries = products.filter((item) => {
+    const w = evaluations[item.id]?.warranty;
+    if (!w || w.status !== "within_period" || w.daysRemaining === null) {
+      return false;
+    }
+    return w.daysRemaining >= 0 && w.daysRemaining <= 60;
+  }).length;
+
+  const warrantiesWithinPeriod = products.filter(
+    (item) => evaluations[item.id]?.warranty?.status === "within_period",
+  ).length;
+
+  const itemsRequiringClarification = activeItems.filter((item) => {
+    const ev = evaluations[item.id];
+    return ev && ev.readiness.label !== "VERIFIED";
+  }).length;
+
   const vaultById = new Map(vaultItems.map((item) => [item.id, item]));
 
-  // Dynamic "Items needing attention" count from evaluations + approaching deadlines.
-  const itemsNeedingAttentionIds = new Set<string>();
-  for (const item of activeItems) {
-    const ev = evaluations[item.id];
-    if (ev && ev.readiness.label !== "VERIFIED") {
-      itemsNeedingAttentionIds.add(item.id);
-    }
-  }
-
-  // Build real attention feed from live rules evaluations, conflicts & deadlines.
+  // Build attention feed from real DB evaluations, conflicts & approaching deadlines.
   const attentionItems: Array<{
     id: string;
     kind: "missing-document" | "conflict" | "deadline";
@@ -126,7 +128,6 @@ async function OverviewContent() {
       const linked = row.vault_item_id
         ? vaultById.get(row.vault_item_id)
         : undefined;
-      if (linked) itemsNeedingAttentionIds.add(linked.id);
       attentionItems.push({
         id: `conflict-${row.id}`,
         kind: "conflict",
@@ -150,11 +151,10 @@ async function OverviewContent() {
       kind: "missing-document",
       label: ev.readiness.label,
       tone:
-        ev.readiness.label === "ACTION REQUIRED"
+        ev.readiness.label === "ACTION REQUIRED" ||
+        ev.readiness.label === "NEEDS REVIEW"
           ? "warning"
-          : ev.readiness.label === "NEEDS REVIEW"
-            ? "warning"
-            : "info",
+          : "info",
       title: item.name,
       description:
         ev.readiness.reasons[0] ??
@@ -177,7 +177,6 @@ async function OverviewContent() {
     const days = daysBetween(todayIso, dateIso);
     if (days <= 14) {
       const linked = vaultById.get(deadline.vault_item_id);
-      itemsNeedingAttentionIds.add(deadline.vault_item_id);
       attentionItems.push({
         id: `deadline-${deadline.id}`,
         kind: "deadline",
@@ -201,36 +200,6 @@ async function OverviewContent() {
       .map((s) => ({ date: evaluations[s.id].subscription!.nextRenewalDate! })),
   ];
 
-  // Merge real recent activity rows across documents, drafts, and agent runs.
-  const activity = [
-    ...documents.slice(0, 4).map((doc) => ({
-      id: `doc-${doc.id}`,
-      kind: "upload" as const,
-      timestamp: doc.created_at,
-      title: `Document uploaded: ${doc.file_name}`,
-      description: `Status: ${doc.processing_status}. Stored privately in xtrack-documents.`,
-      href: `/documents/${doc.id}`,
-    })),
-    ...drafts.slice(0, 3).map((draft) => ({
-      id: `draft-${draft.id}`,
-      kind: "draft" as const,
-      timestamp: draft.updated_at,
-      title: `Draft updated: ${draft.subject}`,
-      description: `Status: ${draft.status.replace("_", " ")}.`,
-      href: "/drafts",
-    })),
-    ...agentRuns.slice(0, 3).map((run) => ({
-      id: `run-${run.id}`,
-      kind: "agent" as const,
-      timestamp: run.completed_at ?? run.started_at,
-      title: `Agent run: ${run.intent}`,
-      description: `Status: ${run.status}.`,
-      href: "/agent",
-    })),
-  ]
-    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-    .slice(0, 6);
-
   return (
     <WorkspaceStateGate>
       <PageContainer size="wide" className="py-6 sm:py-8">
@@ -252,39 +221,43 @@ async function OverviewContent() {
 
         <div className="mt-7 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
           <StatCard
-            label="Total tracked products"
-            value={String(products.length)}
-            hint={`${activeItems.length} total non-archived items`}
-            icon={Archive}
-            href="/vault"
-          />
-          <StatCard
-            label="Active subscriptions"
-            value={String(activeSubscriptions)}
-            hint={`of ${subscriptions.length} tracked subscriptions`}
-            icon={RefreshCw}
-            href="/vault"
+            label="Pending review drafts"
+            value={String(pendingReviewDrafts)}
+            hint={`of ${drafts.length} total saved drafts`}
+            icon={FilePenLine}
+            href="/drafts"
           />
           <StatCard
             label="Upcoming renewals"
             value={String(upcomingRenewals)}
             hint="Confirmed next 30 days"
-            icon={CalendarClock}
+            icon={RefreshCw}
             href="/timeline"
           />
           <StatCard
-            label="Warranties within period"
-            value={String(warrantiesWithinPeriod)}
-            hint={`${warrantiesUnknown} unknown · ${warrantiesExpired} expired`}
+            label="Upcoming warranty expiries"
+            value={String(upcomingWarrantyExpiries)}
+            hint={`${warrantiesWithinPeriod} total within period`}
             icon={ShieldCheck}
             href="/vault"
           />
           <StatCard
-            label="Items needing attention"
-            value={String(itemsNeedingAttentionIds.size)}
-            hint="Missing, unconfirmed or due soon"
+            label="Items requiring clarification"
+            value={String(itemsRequiringClarification)}
+            hint="Missing, unconfirmed or conflicts"
             icon={CircleAlert}
             href="/vault"
+          />
+          <StatCard
+            label="Recent agent activity"
+            value={String(agentRuns.length)}
+            hint={
+              agentRuns[0]
+                ? `Last: ${agentRuns[0].status}`
+                : "No runs recorded yet"
+            }
+            icon={Sparkles}
+            href="/agent"
           />
         </div>
 
@@ -447,8 +420,8 @@ async function OverviewContent() {
             </WorkspacePanel>
 
             <WorkspacePanel
-              title="Recent Activity"
-              description="Document uploads, drafts, and completed agent workflows."
+              title="Activity History"
+              description="Chronological persisted audit log across documents, vault, drafts, approvals, exports, reminders, and agent runs."
               icon={Sparkles}
               bodyClassName="px-2 pb-2 sm:px-3 sm:pb-3"
             >
@@ -457,7 +430,7 @@ async function OverviewContent() {
                   <EmptyState
                     icon={FileCheck2}
                     title="No activity recorded yet"
-                    description="Upload a receipt or add an item to My Vault to start your audit trail."
+                    description="Upload a receipt, add a vault item, or run the AI Agent to start your persisted audit trail."
                     action={
                       <SecondaryButton href="/documents" size="sm">
                         Upload a document
@@ -472,9 +445,15 @@ async function OverviewContent() {
                     const Icon =
                       item.kind === "upload"
                         ? UploadCloud
-                        : item.kind === "draft"
+                        : item.kind === "draft" ||
+                            item.kind === "approval" ||
+                            item.kind === "export"
                           ? FilePenLine
-                          : Sparkles;
+                          : item.kind === "reminder"
+                            ? Bell
+                            : item.kind === "confirmation"
+                              ? FileCheck2
+                              : Sparkles;
                     const dateIso = item.timestamp.slice(0, 10);
                     return (
                       <li key={item.id}>

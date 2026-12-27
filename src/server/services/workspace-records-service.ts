@@ -2,15 +2,24 @@ import "server-only";
 
 import * as z from "zod";
 
+import { canTransitionDraftStatus } from "@/lib/drafts/approval-state-machine";
+import { buildReminderCandidates } from "@/lib/reminders/generator";
+import {
+  evaluateVaultItem,
+  getLocalIsoDateInTimezone,
+  isoDateToUtcTimestamp,
+} from "@/lib/rules";
 import type {
   ActionDraftRow,
   AgentRunRow,
   CaseRow,
   Database,
   DeadlineRow,
+  DocumentRow,
   EvidenceRow,
   Json,
   ReminderEventRow,
+  VaultItemRow,
 } from "@/lib/supabase/database.types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
@@ -20,11 +29,17 @@ import {
   createDeadlineSchema,
   createEvidenceSchema,
   createReminderEventSchema,
+  updateActionDraftContentSchema,
   updateActionDraftStatusSchema,
   updateAgentRunSchema,
   updateDeadlineStatusSchema,
+  updateReminderEventStatusSchema,
 } from "@/lib/validation/domain";
 import { mapPostgresError, ServiceError } from "@/server/services/errors";
+import {
+  getUserTimezone,
+  normalizeVaultItemRow,
+} from "@/server/services/rules-sync";
 import { requireServiceUser } from "@/server/services/session";
 
 export async function listEvidence(): Promise<EvidenceRow[]> {
@@ -238,12 +253,111 @@ export async function createActionDraft(
       draft_type: input.draftType,
       subject: input.subject,
       draft_content: input.draftContent,
+      original_subject: input.originalSubject ?? input.subject,
+      original_content: input.originalContent ?? input.draftContent,
+      template_version: input.templateVersion,
+      is_user_edited: false,
+      missing_fields: input.missingFields,
+      supporting_evidence_ids: input.supportingEvidenceIds,
       status: input.status,
     })
     .select("*")
     .single();
 
   if (error || !data) throw mapPostgresError(error ?? {}, "creating draft");
+  return data as ActionDraftRow;
+}
+
+export async function updateActionDraftContent(
+  rawInput: unknown,
+): Promise<ActionDraftRow> {
+  const user = await requireServiceUser();
+  const parsed = updateActionDraftContentSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ServiceError(
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Invalid draft edits.",
+      400,
+    );
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existing, error: loadErr } = await supabase
+    .from("action_drafts")
+    .select("*")
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (loadErr) throw mapPostgresError(loadErr, "loading draft");
+  if (!existing) throw new ServiceError("NOT_FOUND", "Draft not found.", 404);
+
+  const current = existing as ActionDraftRow;
+  if (current.status !== "EDITED" && !canTransitionDraftStatus(current.status, "EDITED")) {
+    throw new ServiceError(
+      "CONFLICT",
+      `Draft cannot be edited from status ${current.status}.`,
+      409,
+    );
+  }
+
+  const { data, error } = await supabase
+    .from("action_drafts")
+    .update({
+      subject: parsed.data.subject,
+      draft_content: parsed.data.draftContent,
+      original_subject: current.original_subject ?? current.subject,
+      original_content: current.original_content ?? current.draft_content,
+      is_user_edited: true,
+      status: "EDITED",
+    })
+    .eq("id", current.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !data) throw mapPostgresError(error ?? {}, "saving draft edits");
+  return data as ActionDraftRow;
+}
+
+export async function restoreOriginalActionDraft(
+  id: string,
+): Promise<ActionDraftRow> {
+  const user = await requireServiceUser();
+  const parsedId = z.uuid().safeParse(id);
+  if (!parsedId.success) {
+    throw new ServiceError("VALIDATION_ERROR", "Invalid draft ID.", 400);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existing, error: loadErr } = await supabase
+    .from("action_drafts")
+    .select("*")
+    .eq("id", parsedId.data)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (loadErr) throw mapPostgresError(loadErr, "loading draft");
+  if (!existing) throw new ServiceError("NOT_FOUND", "Draft not found.", 404);
+
+  const current = existing as ActionDraftRow;
+  const restoredSubject = current.original_subject ?? current.subject;
+  const restoredContent = current.original_content ?? current.draft_content;
+
+  const { data, error } = await supabase
+    .from("action_drafts")
+    .update({
+      subject: restoredSubject,
+      draft_content: restoredContent,
+      is_user_edited: false,
+      status: "PENDING_REVIEW",
+    })
+    .eq("id", current.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !data) throw mapPostgresError(error ?? {}, "restoring draft");
   return data as ActionDraftRow;
 }
 
@@ -257,16 +371,101 @@ export async function updateActionDraftStatus(
   }
 
   const supabase = await createSupabaseServerClient();
+  const { data: existing, error: loadErr } = await supabase
+    .from("action_drafts")
+    .select("*")
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (loadErr) throw mapPostgresError(loadErr, "loading draft");
+  if (!existing) throw new ServiceError("NOT_FOUND", "Draft not found.", 404);
+
+  const current = existing as ActionDraftRow;
+  const next = parsed.data.status;
+
+  if (current.status !== next && !canTransitionDraftStatus(current.status, next)) {
+    throw new ServiceError(
+      "CONFLICT",
+      `Invalid draft status transition: ${current.status} -> ${next}.`,
+      409,
+    );
+  }
+
+  if (next === "APPROVED_FOR_EXPORT" && !parsed.data.approvedConfirmed) {
+    throw new ServiceError(
+      "VALIDATION_ERROR",
+      "Explicit approval confirmation is required before approving a draft for export.",
+      400,
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const patch: Database["public"]["Tables"]["action_drafts"]["Update"] = {
+    status: next,
+  };
+  if (next === "APPROVED_FOR_EXPORT") {
+    patch.approved_at = nowIso;
+    patch.approved_by = user.id;
+  } else if (next === "EXPORTED") {
+    patch.exported_at = nowIso;
+  }
+
   const { data, error } = await supabase
     .from("action_drafts")
-    .update({ status: parsed.data.status })
-    .eq("id", parsed.data.id)
+    .update(patch)
+    .eq("id", current.id)
     .eq("user_id", user.id)
     .select("*")
     .single();
 
   if (error || !data) throw mapPostgresError(error ?? {}, "updating draft");
   return data as ActionDraftRow;
+}
+
+export async function listDraftsWorkspaceData(): Promise<{
+  drafts: ActionDraftRow[];
+  vaultById: Record<string, VaultItemRow>;
+  documentsById: Record<string, DocumentRow>;
+  evidenceById: Record<string, EvidenceRow>;
+  timezone: string;
+}> {
+  const user = await requireServiceUser();
+  const supabase = await createSupabaseServerClient();
+
+  const [timezone, draftsRes, vaultRes, docsRes, evRes] = await Promise.all([
+    getUserTimezone(user.id),
+    supabase
+      .from("action_drafts")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false }),
+    supabase.from("vault_items").select("*").eq("user_id", user.id),
+    supabase.from("documents").select("*").eq("user_id", user.id),
+    supabase.from("evidence").select("*").eq("user_id", user.id),
+  ]);
+
+  const vaultById: Record<string, VaultItemRow> = {};
+  for (const r of vaultRes.data ?? []) {
+    const norm = normalizeVaultItemRow(r as VaultItemRow);
+    vaultById[norm.id] = norm;
+  }
+  const documentsById: Record<string, DocumentRow> = {};
+  for (const d of (docsRes.data ?? []) as DocumentRow[]) {
+    documentsById[d.id] = d;
+  }
+  const evidenceById: Record<string, EvidenceRow> = {};
+  for (const e of (evRes.data ?? []) as EvidenceRow[]) {
+    evidenceById[e.id] = e;
+  }
+
+  return {
+    drafts: (draftsRes.data ?? []) as ActionDraftRow[],
+    vaultById,
+    documentsById,
+    evidenceById,
+    timezone,
+  };
 }
 
 export async function listAgentRuns(): Promise<AgentRunRow[]> {
@@ -400,6 +599,8 @@ export async function createReminderEvent(
       user_id: user.id,
       deadline_id: parsed.data.deadlineId,
       reminder_key: parsed.data.reminderKey,
+      reminder_type: parsed.data.reminderType,
+      title: parsed.data.title ?? null,
       scheduled_for: parsed.data.scheduledFor,
       status: parsed.data.status,
     })
@@ -410,6 +611,345 @@ export async function createReminderEvent(
     throw mapPostgresError(error ?? {}, "creating reminder event");
   }
   return data as ReminderEventRow;
+}
+
+export async function updateReminderEventStatus(
+  rawInput: unknown,
+): Promise<ReminderEventRow> {
+  const user = await requireServiceUser();
+  const parsed = updateReminderEventStatusSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ServiceError("VALIDATION_ERROR", "Invalid reminder action.", 400);
+  }
+
+  const patch: Database["public"]["Tables"]["reminder_events"]["Update"] = {};
+  if (parsed.data.action === "complete") {
+    patch.status = "completed";
+    patch.completed_at = new Date().toISOString();
+    patch.snoozed_until = null;
+  } else if (parsed.data.action === "dismiss") {
+    patch.status = "dismissed";
+    patch.snoozed_until = null;
+  } else {
+    patch.status = "snoozed";
+    const defaultSnooze = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    patch.snoozed_until = parsed.data.snoozedUntil ?? defaultSnooze;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("reminder_events")
+    .update(patch)
+    .eq("id", parsed.data.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw mapPostgresError(error ?? {}, "updating reminder");
+  }
+  return data as ReminderEventRow;
+}
+
+/**
+ * Idempotently generates all eligible in-app reminders using stable unique
+ * `reminder_key` values. Safe to call repeatedly without duplicating rows.
+ */
+export async function syncRemindersForCurrentUser(): Promise<{
+  createdCount: number;
+  reminders: ReminderEventRow[];
+}> {
+  const user = await requireServiceUser();
+  const supabase = await createSupabaseServerClient();
+
+  const [timezone, vaultRes, evRes, docsRes, dlRes, existingRemRes] =
+    await Promise.all([
+      getUserTimezone(user.id),
+      supabase.from("vault_items").select("*").eq("user_id", user.id),
+      supabase.from("evidence").select("*").eq("user_id", user.id),
+      supabase
+        .from("documents")
+        .select("id, processing_status")
+        .eq("user_id", user.id),
+      supabase.from("deadlines").select("*").eq("user_id", user.id),
+      supabase.from("reminder_events").select("*").eq("user_id", user.id),
+    ]);
+
+  const asOfDate = getLocalIsoDateInTimezone(timezone);
+  const items = (vaultRes.data ?? []).map((r) =>
+    normalizeVaultItemRow(r as VaultItemRow),
+  );
+  const evidence = (evRes.data ?? []) as EvidenceRow[];
+  const docStatusById = new Map<string, string>(
+    (docsRes.data ?? []).map((d) => [d.id as string, d.processing_status as string]),
+  );
+  const deadlines = (dlRes.data ?? []) as DeadlineRow[];
+  const existingKeys = new Set(
+    ((existingRemRes.data ?? []) as ReminderEventRow[]).map(
+      (r) => r.reminder_key,
+    ),
+  );
+
+  const evaluations = Object.fromEntries(
+    items.map((item) => [
+      item.id,
+      evaluateVaultItem({
+        item,
+        evidenceRows: evidence,
+        asOfDate,
+        linkedDocumentStatus: item.document_id
+          ? (docStatusById.get(item.document_id) ?? null)
+          : null,
+      }),
+    ]),
+  );
+
+  const candidates = buildReminderCandidates({
+    items,
+    evaluations,
+    deadlines,
+    asOfDate,
+  });
+
+  let createdCount = 0;
+  for (const candidate of candidates) {
+    if (existingKeys.has(candidate.reminderKey)) continue;
+
+    // Locate an existing upcoming deadline or create a lightweight manual one.
+    let deadlineId = deadlines.find(
+      (d) =>
+        d.vault_item_id === candidate.vaultItemId &&
+        d.deadline_type === candidate.deadlineType &&
+        d.status === "upcoming",
+    )?.id;
+
+    if (!deadlineId) {
+      const { data: createdDl } = await supabase
+        .from("deadlines")
+        .insert({
+          user_id: user.id,
+          vault_item_id: candidate.vaultItemId,
+          deadline_type: candidate.deadlineType,
+          due_at: candidate.scheduledFor || isoDateToUtcTimestamp(asOfDate),
+          status: "upcoming",
+          origin: "rules_engine",
+          title: candidate.title,
+        })
+        .select("id")
+        .single();
+      deadlineId = createdDl?.id as string | undefined;
+    }
+
+    if (!deadlineId) continue;
+
+    const { error } = await supabase
+      .from("reminder_events")
+      .upsert(
+        {
+          user_id: user.id,
+          deadline_id: deadlineId,
+          reminder_key: candidate.reminderKey,
+          reminder_type: candidate.reminderType,
+          title: candidate.title,
+          scheduled_for: candidate.scheduledFor,
+          status: "scheduled",
+        },
+        { onConflict: "user_id,deadline_id,reminder_key", ignoreDuplicates: true },
+      );
+
+    if (!error) {
+      existingKeys.add(candidate.reminderKey);
+      createdCount += 1;
+    }
+  }
+
+  const reminders = await listReminderEvents();
+  return { createdCount, reminders };
+}
+
+export interface UnifiedActivityItem {
+  id: string;
+  kind:
+    | "upload"
+    | "confirmation"
+    | "asset_created"
+    | "asset_updated"
+    | "assessment"
+    | "draft"
+    | "approval"
+    | "export"
+    | "reminder"
+    | "agent";
+  timestamp: string;
+  title: string;
+  description: string;
+  href: string;
+}
+
+/**
+ * Builds a chronological audit trail from real persisted Supabase records
+ * across uploads, confirmations, vault changes, evaluations, drafts, approvals,
+ * exports, reminders, and agent runs.
+ */
+export async function listUnifiedActivityHistory(
+  limit = 20,
+): Promise<UnifiedActivityItem[]> {
+  const user = await requireServiceUser();
+  const supabase = await createSupabaseServerClient();
+
+  const [docsRes, evRes, vaultRes, draftsRes, remindersRes, runsRes] =
+    await Promise.all([
+      supabase
+        .from("documents")
+        .select("id, file_name, processing_status, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("evidence")
+        .select("id, document_id, field_name, extraction_method, confirmed_at")
+        .eq("user_id", user.id)
+        .not("confirmed_at", "is", null)
+        .order("confirmed_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("vault_items")
+        .select("id, name, item_type, created_at, updated_at")
+        .eq("user_id", user.id)
+        .order("updated_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("action_drafts")
+        .select(
+          "id, subject, draft_type, status, is_user_edited, created_at, updated_at, approved_at, exported_at",
+        )
+        .eq("user_id", user.id)
+        .order("updated_at", { ascending: false })
+        .limit(10),
+      supabase
+        .from("reminder_events")
+        .select("id, title, reminder_type, status, created_at, updated_at")
+        .eq("user_id", user.id)
+        .order("updated_at", { ascending: false })
+        .limit(8),
+      supabase
+        .from("agent_runs")
+        .select("id, intent, status, started_at, completed_at")
+        .eq("user_id", user.id)
+        .order("started_at", { ascending: false })
+        .limit(8),
+    ]);
+
+  const items: UnifiedActivityItem[] = [];
+
+  for (const d of docsRes.data ?? []) {
+    items.push({
+      id: `doc-${d.id}`,
+      kind: "upload",
+      timestamp: d.created_at as string,
+      title: `Document uploaded: ${d.file_name}`,
+      description: `Status: ${d.processing_status}`,
+      href: `/documents/${d.id}`,
+    });
+  }
+  for (const ev of evRes.data ?? []) {
+    if (!ev.confirmed_at) continue;
+    items.push({
+      id: `ev-${ev.id}`,
+      kind: "confirmation",
+      timestamp: ev.confirmed_at as string,
+      title: `Evidence confirmed: ${ev.field_name}`,
+      description:
+        ev.extraction_method === "manual"
+          ? "Confirmed as USER_PROVIDED"
+          : `Confirmed as VERIFIED (${ev.extraction_method ?? "document"})`,
+      href: `/documents/${ev.document_id}`,
+    });
+  }
+  for (const v of vaultRes.data ?? []) {
+    items.push({
+      id: `vault-c-${v.id}`,
+      kind: "asset_created",
+      timestamp: v.created_at as string,
+      title: `${v.item_type === "product" ? "Product" : "Subscription"} created: ${v.name}`,
+      description: "Saved to My Vault",
+      href: `/vault/${v.id}`,
+    });
+    if (v.updated_at !== v.created_at) {
+      items.push({
+        id: `vault-u-${v.id}`,
+        kind: "asset_updated",
+        timestamp: v.updated_at as string,
+        title: `Asset updated: ${v.name}`,
+        description: "Rules & deadlines recalculated",
+        href: `/vault/${v.id}`,
+      });
+    }
+  }
+  for (const dr of draftsRes.data ?? []) {
+    items.push({
+      id: `draft-gen-${dr.id}`,
+      kind: "draft",
+      timestamp: dr.created_at as string,
+      title: `Draft generated: ${dr.subject}`,
+      description: `${dr.draft_type === "warranty_claim" ? "Warranty claim" : "Cancellation"} · ${dr.status}`,
+      href: "/drafts",
+    });
+    if (dr.is_user_edited) {
+      items.push({
+        id: `draft-edit-${dr.id}`,
+        kind: "draft",
+        timestamp: dr.updated_at as string,
+        title: `Draft edited: ${dr.subject}`,
+        description: "User-edited content saved",
+        href: "/drafts",
+      });
+    }
+    if (dr.approved_at) {
+      items.push({
+        id: `draft-app-${dr.id}`,
+        kind: "approval",
+        timestamp: dr.approved_at as string,
+        title: `Draft approved for export: ${dr.subject}`,
+        description: "Explicit human approval recorded",
+        href: "/drafts",
+      });
+    }
+    if (dr.exported_at) {
+      items.push({
+        id: `draft-exp-${dr.id}`,
+        kind: "export",
+        timestamp: dr.exported_at as string,
+        title: `Draft exported: ${dr.subject}`,
+        description: "Exported locally (not submitted externally)",
+        href: "/drafts",
+      });
+    }
+  }
+  for (const r of remindersRes.data ?? []) {
+    items.push({
+      id: `rem-${r.id}`,
+      kind: "reminder",
+      timestamp: (r.updated_at ?? r.created_at) as string,
+      title: `Reminder (${r.status}): ${r.title ?? r.reminder_type}`,
+      description: `Type: ${String(r.reminder_type).replace(/_/g, " ")}`,
+      href: "/timeline",
+    });
+  }
+  for (const run of runsRes.data ?? []) {
+    items.push({
+      id: `run-${run.id}`,
+      kind: "agent",
+      timestamp: (run.completed_at ?? run.started_at) as string,
+      title: `Agent workflow: ${run.intent}`,
+      description: `State: ${run.status}`,
+      href: "/agent",
+    });
+  }
+
+  return items
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, limit);
 }
 
 /**

@@ -4,6 +4,7 @@
  * - supabase/migrations/20261227000002_document_ingestion_pipeline.sql
  * - supabase/migrations/20261227000003_ownership_vault_rules.sql
  * - supabase/migrations/20261227000004_agent_orchestrator_states.sql
+ * - supabase/migrations/20261227000005_draft_center_reminders.sql
  *
  * Replace or regenerate with `supabase gen types typescript` once linked to a
  * live Supabase project.
@@ -99,10 +100,12 @@ export type CaseStatusValue = "open" | "in_review" | "resolved" | "closed";
 export type DraftTypeValue = "warranty_claim" | "cancellation";
 
 export type DraftStatusValue =
-  | "pending_review"
-  | "approved"
-  | "exported"
-  | "archived";
+  | "DRAFTED"
+  | "PENDING_REVIEW"
+  | "EDITED"
+  | "APPROVED_FOR_EXPORT"
+  | "REJECTED"
+  | "EXPORTED";
 
 export type AgentRunStatusValue =
   | "RECEIVED"
@@ -120,9 +123,18 @@ export type AgentRunStatusValue =
 
 export type ReminderStatusValue =
   | "scheduled"
-  | "sent"
+  | "snoozed"
+  | "completed"
   | "dismissed"
+  | "sent"
   | "failed";
+
+export type ReminderTypeValue =
+  | "warranty_expiry_approaching"
+  | "subscription_renewal_approaching"
+  | "cancellation_action_required"
+  | "missing_document_information"
+  | "action_required";
 
 export type ProfileRow = {
   id: string;
@@ -241,6 +253,15 @@ export type ActionDraftRow = {
   subject: string;
   draft_content: string;
   status: DraftStatusValue;
+  template_version: string;
+  original_subject: string | null;
+  original_content: string | null;
+  is_user_edited: boolean;
+  missing_fields: string[];
+  supporting_evidence_ids: string[];
+  approved_at: string | null;
+  approved_by: string | null;
+  exported_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -265,9 +286,14 @@ export type ReminderEventRow = {
   user_id: string;
   deadline_id: string;
   reminder_key: string;
+  reminder_type: ReminderTypeValue;
+  title: string | null;
   scheduled_for: string;
+  snoozed_until: string | null;
+  completed_at: string | null;
   status: ReminderStatusValue;
   created_at: string;
+  updated_at: string;
 };
 
 export interface Database {
@@ -494,6 +520,15 @@ export interface Database {
           subject: string;
           draft_content: string;
           status?: DraftStatusValue;
+          template_version?: string;
+          original_subject?: string | null;
+          original_content?: string | null;
+          is_user_edited?: boolean;
+          missing_fields?: string[];
+          supporting_evidence_ids?: string[];
+          approved_at?: string | null;
+          approved_by?: string | null;
+          exported_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -503,6 +538,15 @@ export interface Database {
           subject?: string;
           draft_content?: string;
           status?: DraftStatusValue;
+          template_version?: string;
+          original_subject?: string | null;
+          original_content?: string | null;
+          is_user_edited?: boolean;
+          missing_fields?: string[];
+          supporting_evidence_ids?: string[];
+          approved_at?: string | null;
+          approved_by?: string | null;
+          exported_at?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -543,13 +587,23 @@ export interface Database {
           user_id: string;
           deadline_id: string;
           reminder_key: string;
+          reminder_type?: ReminderTypeValue;
+          title?: string | null;
           scheduled_for: string;
+          snoozed_until?: string | null;
+          completed_at?: string | null;
           status?: ReminderStatusValue;
           created_at?: string;
+          updated_at?: string;
         };
         Update: {
+          reminder_type?: ReminderTypeValue;
+          title?: string | null;
           scheduled_for?: string;
+          snoozed_until?: string | null;
+          completed_at?: string | null;
           status?: ReminderStatusValue;
+          updated_at?: string;
         };
         Relationships: [];
       };

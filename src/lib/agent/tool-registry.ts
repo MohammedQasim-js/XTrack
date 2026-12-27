@@ -3,14 +3,18 @@ import "server-only";
 import * as z from "zod";
 
 import { classifyDocumentWithDecider } from "@/lib/ai/classification";
+import { isDraftOpenForReview } from "@/lib/drafts/approval-state-machine";
+import {
+  buildCancellationTemplate,
+  buildWarrantyClaimTemplate,
+} from "@/lib/drafts/templates";
 import {
   calculateNextRenewal,
   calculateWarrantyStatus,
-  COVERAGE_DISTINCTION_NOTE,
   evaluateVaultItem,
   formatDateForDisplay,
+  isTrustedEvidenceStatus,
   isoDateToUtcTimestamp,
-  MONTH_END_POLICY,
   type EvaluatedVaultItem,
   type SubscriptionRenewalResult,
   type WarrantyStatusResult,
@@ -434,7 +438,9 @@ export async function toolGetUserVault(
           (c.status === "open" || c.status === "in_review"),
       ).length,
       pendingDraftCount: (draftsRes.data ?? []).filter(
-        (d) => d.vault_item_id === item.id && d.status === "pending_review",
+        (d) =>
+          d.vault_item_id === item.id &&
+          isDraftOpenForReview(d.status as string),
       ).length,
     });
   }
@@ -528,8 +534,9 @@ export async function toolGetAssetEvidence(
     openCaseCount: bundle.cases.filter(
       (c) => c.status === "open" || c.status === "in_review",
     ).length,
-    pendingDraftCount: bundle.drafts.filter((d) => d.status === "pending_review")
-      .length,
+    pendingDraftCount: bundle.drafts.filter((d) =>
+      isDraftOpenForReview(d.status),
+    ).length,
   });
 
   return {
@@ -720,45 +727,64 @@ export async function toolCreateClaimDraft(
 
   const { item, documents, evaluation } = evRes.data;
   const warranty = evaluation.warranty;
-  const subject = `Warranty claim draft — ${item.name}`;
-
-  const docLines =
-    documents.length > 0
-      ? documents.map((d) => `- ${d.file_name} (${d.document_type}, ${d.processing_status})`).join("\n")
-      : "- (No supporting document linked yet — attach receipt before sending)";
-
-  const content = [
-    `Subject: ${subject}`,
-    ``,
-    `To: ${item.merchant ?? "[Merchant / Manufacturer Support]"}`,
-    ``,
-    `Hello Support Team,`,
-    ``,
-    `I am writing regarding a warranty inquiry for the following product (draft prepared from confirmed XTrack records — review before sending):`,
-    ``,
-    `- Product: ${item.name}`,
-    `- Merchant: ${item.merchant ?? "Not confirmed"}`,
-    `- Purchase date: ${formatDateForDisplay(item.purchase_date, ctx.timezone)}`,
-    `- Amount paid: ${item.amount !== null ? `${item.currency} ${item.amount}` : "Not confirmed"}`,
-    `- Stated warranty duration: ${item.warranty_duration_months !== null ? `${item.warranty_duration_months} calendar month(s)` : "Not confirmed"}`,
-    `- Stated warranty start rule: ${item.warranty_start_rule ?? "Not confirmed"}`,
-    `- Calculated period expiry: ${warranty?.expiryDate ? formatDateForDisplay(warranty.expiryDate, ctx.timezone) : "Unknown"}`,
-    `- Warranty period status (as of ${formatDateForDisplay(ctx.asOfDate, ctx.timezone)}): ${warranty?.status ?? "unknown"}`,
-    ``,
-    `Reported issue:`,
-    `${parsed.data.issueDescription}`,
-    ``,
-    `Supporting documents referenced:`,
-    docLines,
-    ``,
-    `Please confirm the warranty claim steps and whether this defect is covered under the policy terms.`,
-    ``,
-    `---`,
-    `XTrack notice: ${COVERAGE_DISTINCTION_NOTE}`,
-    `This draft was NOT submitted automatically.`,
-  ].join("\n");
-
   const supabase = await createSupabaseServerClient();
+
+  // Duplicate open-draft protection per (vault_item_id, draft_type).
+  const { data: existingDrafts } = await supabase
+    .from("action_drafts")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .eq("vault_item_id", item.id)
+    .eq("draft_type", "warranty_claim")
+    .in("status", ["DRAFTED", "PENDING_REVIEW", "EDITED"])
+    .order("updated_at", { ascending: false })
+    .limit(1);
+
+  if (existingDrafts && existingDrafts.length > 0) {
+    const existing = existingDrafts[0] as ActionDraftRow;
+    return {
+      ok: true,
+      data: existing,
+      rowCount: 0,
+      evidenceIds: evRes.evidenceIds ?? [],
+      summary: `Reused existing open draft "${existing.subject}" (${existing.status}) instead of creating a duplicate.`,
+    };
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", ctx.userId)
+    .maybeSingle();
+
+  const generated = buildWarrantyClaimTemplate({
+    productName: item.name,
+    merchant: item.merchant,
+    merchantConfirmed: isTrustedEvidenceStatus(evaluation.fields.merchant.status),
+    purchaseDate: item.purchase_date,
+    purchaseDateConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.purchase_date.status,
+    ),
+    warrantyDurationMonths: item.warranty_duration_months,
+    warrantyDurationConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.warranty_duration_months.status,
+    ),
+    warrantyStartRule: item.warranty_start_rule,
+    warrantyStartRuleConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.warranty_start_rule.status,
+    ),
+    warrantyExpiryDate: warranty?.expiryDate ?? null,
+    warrantyPeriodStatus: warranty?.status ?? "unknown",
+    coverageWording: item.warranty_coverage_summary,
+    coverageWordingConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.warranty_coverage_summary.status,
+    ),
+    issueDescription: parsed.data.issueDescription,
+    customerName: profile?.full_name || null,
+    timezone: ctx.timezone,
+    supportingDocumentNames: documents.map((d) => d.file_name),
+  });
+
   const { data, error } = await supabase
     .from("action_drafts")
     .insert({
@@ -766,18 +792,28 @@ export async function toolCreateClaimDraft(
       case_id: parsed.data.caseId ?? null,
       vault_item_id: item.id,
       draft_type: "warranty_claim",
-      subject,
-      draft_content: content,
-      status: "pending_review",
+      subject: generated.subject,
+      draft_content: generated.content,
+      original_subject: generated.subject,
+      original_content: generated.content,
+      template_version: generated.templateVersion,
+      is_user_edited: false,
+      missing_fields: generated.missingFields,
+      supporting_evidence_ids: evRes.evidenceIds ?? [],
+      status: "PENDING_REVIEW",
     })
     .select("*")
     .single();
 
   if (error || !data) {
+    const detail = error
+      ? `${error.code ?? "DB"}: ${error.message}`
+      : "No row returned.";
+    console.error("[toolCreateClaimDraft] insert failed:", detail);
     return {
       ok: false,
-      code: "DATABASE_ERROR",
-      message: "Could not save warranty claim draft.",
+      code: error?.code ?? "DATABASE_ERROR",
+      message: `Could not save warranty claim draft (${detail}).`,
       retryable: true,
     };
   }
@@ -787,7 +823,7 @@ export async function toolCreateClaimDraft(
     data: data as ActionDraftRow,
     rowCount: 1,
     evidenceIds: evRes.evidenceIds ?? [],
-    summary: `Prepared claim draft "${subject}" in pending_review status.`,
+    summary: `Prepared ${generated.templateVersion} claim draft "${generated.subject}" in PENDING_REVIEW status.`,
   };
 }
 
@@ -812,36 +848,62 @@ export async function toolCreateCancellationDraft(
 
   const { item, evaluation } = evRes.data;
   const sub = evaluation.subscription;
-  const subject = `Cancellation request — ${item.name}`;
-
-  const content = [
-    `Subject: ${subject}`,
-    ``,
-    `To: ${item.merchant ?? "[Subscription Provider Billing Support]"}`,
-    ``,
-    `Hello Billing Team,`,
-    ``,
-    `Please cancel my recurring subscription before the next billing date (draft prepared from confirmed XTrack records — review before sending):`,
-    ``,
-    `- Subscription: ${item.name}`,
-    `- Provider: ${item.merchant ?? "Not confirmed"}`,
-    `- Billing amount: ${item.amount !== null ? `${item.currency} ${item.amount}` : "Not confirmed"}`,
-    `- Billing cycle: ${item.billing_cycle ?? "Not confirmed"}`,
-    `- Next renewal date: ${sub?.nextRenewalDate ? formatDateForDisplay(sub.nextRenewalDate, ctx.timezone) : "Unknown"}`,
-    ...(item.cancellation_terms
-      ? [`- Noted cancellation terms: ${item.cancellation_terms}`]
-      : []),
-    ...(parsed.data.reason ? [``, `Reason: ${parsed.data.reason}`] : []),
-    ``,
-    `Please confirm in writing once the cancellation is processed and confirm that no further renewal charges will occur.`,
-    ``,
-    `---`,
-    `XTrack notice: Your subscription remains ACTIVE in XTrack until you confirm cancellation with the provider.`,
-    `Month-end policy: ${MONTH_END_POLICY}`,
-    `This draft was NOT sent automatically.`,
-  ].join("\n");
-
   const supabase = await createSupabaseServerClient();
+
+  // Duplicate open-draft protection per (vault_item_id, draft_type).
+  const { data: existingDrafts } = await supabase
+    .from("action_drafts")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .eq("vault_item_id", item.id)
+    .eq("draft_type", "cancellation")
+    .in("status", ["DRAFTED", "PENDING_REVIEW", "EDITED"])
+    .order("updated_at", { ascending: false })
+    .limit(1);
+
+  if (existingDrafts && existingDrafts.length > 0) {
+    const existing = existingDrafts[0] as ActionDraftRow;
+    return {
+      ok: true,
+      data: existing,
+      rowCount: 0,
+      evidenceIds: evRes.evidenceIds ?? [],
+      summary: `Reused existing open cancellation draft "${existing.subject}" (${existing.status}) instead of creating a duplicate. Subscription remains ACTIVE.`,
+    };
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", ctx.userId)
+    .maybeSingle();
+
+  const generated = buildCancellationTemplate({
+    subscriptionName: item.name,
+    provider: item.merchant,
+    providerConfirmed: isTrustedEvidenceStatus(evaluation.fields.merchant.status),
+    accountIdentifier: null,
+    accountIdentifierConfirmed: false,
+    renewalDate: sub?.nextRenewalDate ?? null,
+    renewalDateConfirmed: Boolean(sub?.nextRenewalDate && sub.status !== "unknown"),
+    billingCycle: item.billing_cycle,
+    billingCycleConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.billing_cycle.status,
+    ),
+    billingAmount:
+      item.amount !== null ? `${item.currency} ${item.amount}` : null,
+    billingAmountConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.amount.status,
+    ),
+    cancellationTerms: item.cancellation_terms,
+    cancellationTermsConfirmed: isTrustedEvidenceStatus(
+      evaluation.fields.cancellation_terms.status,
+    ),
+    customerName: profile?.full_name || null,
+    reason: parsed.data.reason ?? null,
+    timezone: ctx.timezone,
+  });
+
   const { data, error } = await supabase
     .from("action_drafts")
     .insert({
@@ -849,18 +911,28 @@ export async function toolCreateCancellationDraft(
       case_id: null,
       vault_item_id: item.id,
       draft_type: "cancellation",
-      subject,
-      draft_content: content,
-      status: "pending_review",
+      subject: generated.subject,
+      draft_content: generated.content,
+      original_subject: generated.subject,
+      original_content: generated.content,
+      template_version: generated.templateVersion,
+      is_user_edited: false,
+      missing_fields: generated.missingFields,
+      supporting_evidence_ids: evRes.evidenceIds ?? [],
+      status: "PENDING_REVIEW",
     })
     .select("*")
     .single();
 
   if (error || !data) {
+    const detail = error
+      ? `${error.code ?? "DB"}: ${error.message}`
+      : "No row returned.";
+    console.error("[toolCreateCancellationDraft] insert failed:", detail);
     return {
       ok: false,
-      code: "DATABASE_ERROR",
-      message: "Could not save cancellation draft.",
+      code: error?.code ?? "DATABASE_ERROR",
+      message: `Could not save cancellation draft (${detail}).`,
       retryable: true,
     };
   }
@@ -870,7 +942,7 @@ export async function toolCreateCancellationDraft(
     data: data as ActionDraftRow,
     rowCount: 1,
     evidenceIds: evRes.evidenceIds ?? [],
-    summary: `Prepared cancellation draft "${subject}" in pending_review status. Subscription kept ACTIVE.`,
+    summary: `Prepared ${generated.templateVersion} cancellation draft "${generated.subject}" in PENDING_REVIEW status. Subscription kept ACTIVE.`,
   };
 }
 

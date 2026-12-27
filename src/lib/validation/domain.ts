@@ -60,20 +60,39 @@ export const createCaseSchema = z.object({
   status: z.enum(["open", "in_review", "resolved", "closed"]).default("open"),
 });
 
+export const draftStatusSchema = z.enum([
+  "DRAFTED",
+  "PENDING_REVIEW",
+  "EDITED",
+  "APPROVED_FOR_EXPORT",
+  "REJECTED",
+  "EXPORTED",
+]);
+
 export const createActionDraftSchema = z.object({
   caseId: z.uuid().nullable().optional(),
   vaultItemId: z.uuid(),
   draftType: z.enum(["warranty_claim", "cancellation"]),
   subject: z.string().trim().min(1).max(240),
   draftContent: z.string().min(1).max(20000),
-  status: z
-    .enum(["pending_review", "approved", "exported", "archived"])
-    .default("pending_review"),
+  status: draftStatusSchema.default("PENDING_REVIEW"),
+  templateVersion: z.string().trim().max(80).default("v1"),
+  originalSubject: z.string().trim().max(240).nullable().optional(),
+  originalContent: z.string().max(20000).nullable().optional(),
+  missingFields: z.array(z.string()).default([]),
+  supportingEvidenceIds: z.array(z.string()).default([]),
+});
+
+export const updateActionDraftContentSchema = z.object({
+  id: z.uuid(),
+  subject: z.string().trim().min(1, { error: "Subject is required." }).max(240),
+  draftContent: z.string().trim().min(1, { error: "Message body is required." }).max(20000),
 });
 
 export const updateActionDraftStatusSchema = z.object({
   id: z.uuid(),
-  status: z.enum(["pending_review", "approved", "exported", "archived"]),
+  status: draftStatusSchema,
+  approvedConfirmed: z.boolean().optional(),
 });
 
 export const agentRunStatusSchema = z.enum([
@@ -117,8 +136,24 @@ export const updateAgentRunSchema = z.object({
 export const createReminderEventSchema = z.object({
   deadlineId: z.uuid(),
   reminderKey: z.string().trim().min(1).max(160),
+  reminderType: z
+    .enum([
+      "warranty_expiry_approaching",
+      "subscription_renewal_approaching",
+      "cancellation_action_required",
+      "missing_document_information",
+      "action_required",
+    ])
+    .default("action_required"),
+  title: z.string().trim().max(240).nullable().optional(),
   scheduledFor: z.iso.datetime(),
   status: z
-    .enum(["scheduled", "sent", "dismissed", "failed"])
+    .enum(["scheduled", "snoozed", "completed", "dismissed", "sent", "failed"])
     .default("scheduled"),
+});
+
+export const updateReminderEventStatusSchema = z.object({
+  id: z.uuid(),
+  action: z.enum(["complete", "dismiss", "snooze"]),
+  snoozedUntil: z.iso.datetime().nullable().optional(),
 });

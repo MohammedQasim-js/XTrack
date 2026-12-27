@@ -20,6 +20,10 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 
 import {
+  syncRemindersAction,
+  updateReminderAction,
+} from "@/app/actions/drafts";
+import {
   createVaultDeadlineAction,
   deleteDeadlineAction,
   updateDeadlineStatusAction,
@@ -46,6 +50,7 @@ import type {
   DeadlineRow,
   DeadlineStatusValue,
   DeadlineTypeValue,
+  ReminderEventRow,
   VaultItemRow,
 } from "@/lib/supabase/database.types";
 import type { StatusTone } from "@/types";
@@ -85,17 +90,22 @@ const STATUS_TONE: Record<DeadlineStatusValue, StatusTone> = {
 
 export function LiveTimelineWorkspace({
   initialDeadlines,
+  initialReminders,
   vaultItems,
   timezone,
   asOfDate,
 }: {
   initialDeadlines: DeadlineRow[];
+  initialReminders: ReminderEventRow[];
   vaultItems: VaultItemRow[];
   timezone: string;
   asOfDate: string;
 }) {
   const router = useRouter();
   const [deadlines, setDeadlines] = useState<DeadlineRow[]>(initialDeadlines);
+  const [reminders, setReminders] =
+    useState<ReminderEventRow[]>(initialReminders);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -215,12 +225,168 @@ export function LiveTimelineWorkspace({
     });
   };
 
+  const deadlineById = useMemo(
+    () => new Map(deadlines.map((d) => [d.id, d])),
+    [deadlines],
+  );
+
+  const handleSyncReminders = () => {
+    setReminderNotice(null);
+    startTransition(async () => {
+      const res = await syncRemindersAction();
+      if (res.ok && res.data) {
+        setReminders(res.data.reminders);
+        setReminderNotice(
+          res.data.createdCount > 0
+            ? `Added ${res.data.createdCount} new in-app reminder(s) (duplicates prevented via reminder_key).`
+            : "All reminders are up to date — 0 duplicates created.",
+        );
+        router.refresh();
+      } else {
+        setReminderNotice(res.error ?? "Unable to refresh reminders.");
+      }
+    });
+  };
+
+  const handleReminderAction = (
+    id: string,
+    action: "complete" | "dismiss" | "snooze",
+  ) => {
+    startTransition(async () => {
+      const res = await updateReminderAction({ id, action });
+      if (res.ok && res.data) {
+        const updated = res.data;
+        setReminders((prev) =>
+          prev.map((r) => (r.id === updated.id ? updated : r)),
+        );
+        router.refresh();
+      }
+    });
+  };
+
   const itemOptions: FilterOption[] = vaultItems
     .filter((i) => i.status !== "archived")
     .map((i) => ({ value: i.id, label: `${i.name} (${i.item_type})` }));
 
   return (
     <>
+      {/* In-app reminders management */}
+      <section className="xt-glass mt-6 rounded-[1.5rem] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="xt-heading-3 text-ink">In-app reminders</h2>
+            <p className="xt-caption mt-0.5 text-ink-muted">
+              Deduplicated via unique <code>reminder_key</code> per deadline.
+              Complete, dismiss, or snooze reminders right here.
+            </p>
+          </div>
+          <SecondaryButton
+            size="sm"
+            disabled={isPending}
+            icon={<RefreshCw />}
+            onClick={handleSyncReminders}
+          >
+            Refresh reminders
+          </SecondaryButton>
+        </div>
+
+        {reminderNotice ? (
+          <p className="mt-3 rounded-xl border border-xtrack-primary/40 bg-xtrack-primary/12 px-3 py-2 text-xs text-ink">
+            {reminderNotice}
+          </p>
+        ) : null}
+
+        {reminders.length === 0 ? (
+          <p className="mt-4 text-sm text-ink-muted">
+            No reminders generated yet. Click <strong>Refresh reminders</strong>{" "}
+            to check approaching warranties, renewals, cancellation windows, and
+            missing documents.
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {reminders.map((rem) => {
+              const dl = deadlineById.get(rem.deadline_id);
+              const assetId = dl?.vault_item_id;
+              return (
+                <li
+                  key={rem.id}
+                  className="rounded-2xl border border-line bg-white/[0.03] p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <StatusBadge tone="info">
+                      {rem.reminder_type.replace(/_/g, " ")}
+                    </StatusBadge>
+                    <StatusBadge
+                      tone={
+                        rem.status === "completed"
+                          ? "success"
+                          : rem.status === "snoozed"
+                            ? "warning"
+                            : rem.status === "dismissed"
+                              ? "neutral"
+                              : "info"
+                      }
+                    >
+                      {rem.status}
+                    </StatusBadge>
+                  </div>
+                  <p className="mt-2 text-sm font-semibold text-ink">
+                    {rem.title ?? rem.reminder_key}
+                  </p>
+                  <p className="xt-tabular mt-0.5 text-ink-subtle">
+                    Scheduled{" "}
+                    {formatDateForDisplay(rem.scheduled_for.slice(0, 10), timezone)}
+                    {rem.snoozed_until
+                      ? ` · Snoozed until ${formatDateForDisplay(rem.snoozed_until.slice(0, 10), timezone)}`
+                      : ""}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {rem.status !== "completed" ? (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleReminderAction(rem.id, "complete")}
+                        className="rounded-full border border-xtrack-primary/50 bg-xtrack-primary/15 px-2.5 py-1 font-semibold text-ink hover:bg-xtrack-primary/30"
+                      >
+                        Complete
+                      </button>
+                    ) : null}
+                    {rem.status !== "dismissed" && rem.status !== "completed" ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleReminderAction(rem.id, "snooze")}
+                          className="rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-ink-muted hover:bg-white/[0.1]"
+                        >
+                          Snooze 3d
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleReminderAction(rem.id, "dismiss")}
+                          className="rounded-full border border-line bg-white/[0.05] px-2.5 py-1 text-ink-muted hover:bg-white/[0.1]"
+                        >
+                          Dismiss
+                        </button>
+                      </>
+                    ) : null}
+                    {assetId ? (
+                      <Link
+                        href={`/vault/${assetId}`}
+                        className="rounded-full border border-xtrack-orange/40 px-2.5 py-1 font-semibold text-xtrack-orange hover:bg-xtrack-orange/10"
+                      >
+                        View asset
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
       <div className="xt-glass xt-glass-subtle mt-6 rounded-2xl p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

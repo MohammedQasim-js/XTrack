@@ -2,6 +2,7 @@ import "server-only";
 
 import * as z from "zod";
 
+import { isDraftOpenForReview } from "@/lib/drafts/approval-state-machine";
 import {
   calculateNextRenewal,
   calculateWarrantyStatus,
@@ -154,7 +155,7 @@ export async function listVaultItemsWithEvaluations(): Promise<{
         (c.status === "open" || c.status === "in_review"),
     ).length;
     const pendingDraftCount = drafts.filter(
-      (d) => d.vault_item_id === item.id && d.status === "pending_review",
+      (d) => d.vault_item_id === item.id && isDraftOpenForReview(d.status),
     ).length;
 
     evaluations[item.id] = evaluateVaultItem({
@@ -299,8 +300,8 @@ export async function getVaultItemDetailForCurrentUser(id: string): Promise<{
   const openCaseCount = cases.filter(
     (c) => c.status === "open" || c.status === "in_review",
   ).length;
-  const pendingDraftCount = drafts.filter(
-    (d) => d.status === "pending_review",
+  const pendingDraftCount = drafts.filter((d) =>
+    isDraftOpenForReview(d.status),
   ).length;
 
   const evaluation = evaluateVaultItem({

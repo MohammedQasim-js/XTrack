@@ -11,8 +11,7 @@ import {
   WorkspaceStateGate,
 } from "@/components/workspace/preview-state";
 import { requireUser } from "@/lib/supabase/auth";
-import { listVaultItems } from "@/server/services/vault-service";
-import { listActionDrafts } from "@/server/services/workspace-records-service";
+import { listDraftsWorkspaceData } from "@/server/services/workspace-records-service";
 
 export const metadata: Metadata = {
   title: "Draft Center",
@@ -20,21 +19,16 @@ export const metadata: Metadata = {
 
 async function DraftsContent() {
   await requireUser("/drafts");
-  const [drafts, vaultItems] = await Promise.all([
-    listActionDrafts(),
-    listVaultItems(),
-  ]);
-  const vaultNames = Object.fromEntries(
-    vaultItems.map((item) => [item.id, item.name]),
-  );
+  const { drafts, vaultById, documentsById, evidenceById, timezone } =
+    await listDraftsWorkspaceData();
 
   return (
     <WorkspaceStateGate>
       <PageContainer size="wide" className="py-6 sm:py-8">
         <WorkspacePageHeader
-          eyebrow="Draft Center"
+          eyebrow={`Draft Center · ${timezone}`}
           title="Every claim and cancellation stays a draft until you decide."
-          description="Review, approve, copy, or export drafts prepared by XTrack's orchestrator. Nothing is ever sent externally."
+          description="Edit, review evidence, explicitly approve, and export to clipboard, TXT, or PDF. Exporting never submits an external request."
           actions={
             <SecondaryButton href="/agent" icon={<Sparkles />}>
               Ask AI Agent
@@ -44,7 +38,10 @@ async function DraftsContent() {
         <div className="mt-6">
           <LiveDraftsWorkspace
             initialDrafts={drafts}
-            vaultNames={vaultNames}
+            vaultById={vaultById}
+            documentsById={documentsById}
+            evidenceById={evidenceById}
+            timezone={timezone}
           />
         </div>
       </PageContainer>

@@ -13,7 +13,10 @@ import { LiveTimelineWorkspace } from "@/components/workspace/timeline/live-time
 import { getLocalIsoDateInTimezone } from "@/lib/rules";
 import { getAuthenticatedUserDTO } from "@/lib/supabase/auth";
 import { listVaultItems } from "@/server/services/vault-service";
-import { listDeadlines } from "@/server/services/workspace-records-service";
+import {
+  listDeadlines,
+  listReminderEvents,
+} from "@/server/services/workspace-records-service";
 
 export const metadata: Metadata = {
   title: "Timeline",
@@ -21,8 +24,9 @@ export const metadata: Metadata = {
 
 async function TimelineContent() {
   const user = await getAuthenticatedUserDTO("/timeline");
-  const [deadlines, vaultItems] = await Promise.all([
+  const [deadlines, reminders, vaultItems] = await Promise.all([
     listDeadlines(),
+    listReminderEvents(),
     listVaultItems(),
   ]);
   const asOfDate = getLocalIsoDateInTimezone(user.timezone);
@@ -42,6 +46,7 @@ async function TimelineContent() {
         />
         <LiveTimelineWorkspace
           initialDeadlines={deadlines}
+          initialReminders={reminders}
           vaultItems={vaultItems}
           timezone={user.timezone}
           asOfDate={asOfDate}

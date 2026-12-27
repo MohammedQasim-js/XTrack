@@ -32,6 +32,7 @@ writeFileSync(
     files: [
       resolve("tests/rules.test.ts"),
       resolve("tests/agent-state-machine.test.ts"),
+      resolve("tests/drafts-and-reminders.test.ts"),
     ],
   }),
 );
@@ -51,6 +52,7 @@ try {
       "--test",
       join(outDir, "tests/rules.test.js"),
       join(outDir, "tests/agent-state-machine.test.js"),
+      join(outDir, "tests/drafts-and-reminders.test.js"),
     ],
     { stdio: "inherit" },
   );
