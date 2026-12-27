@@ -66,8 +66,11 @@ export function getSupabasePublicEnv(): {
   url: string;
   anonKey: string;
 } | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
+  const anonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    "";
 
   if (!url || !anonKey) {
     return null;
@@ -79,19 +82,23 @@ export function getSupabasePublicEnv(): {
 /**
  * Server-only env lookup (for Server Components, Server Actions, Route
  * Handlers, and proxy.ts). Prefers non-public Secret variables (`SUPABASE_URL`,
- * `SUPABASE_ANON_KEY`) so they never enter the browser bundle, and falls back
- * to `NEXT_PUBLIC_SUPABASE_*` for backwards compatibility with local setups.
+ * `SUPABASE_ANON_KEY`, or `SUPABASE_PUBLISHABLE_KEY`) so they never enter the
+ * browser bundle, and falls back to `NEXT_PUBLIC_SUPABASE_*` for local setups.
  */
 export function getSupabaseServerEnv(): {
   url: string;
   anonKey: string;
 } | null {
-  const url = (
-    process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL
-  )?.trim();
-  const anonKey = (
-    process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  )?.trim();
+  const url =
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    "";
+  const anonKey =
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    "";
 
   if (!url || !anonKey) {
     return null;

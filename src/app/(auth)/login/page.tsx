@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { LoginForm } from "@/components/auth/auth-forms";
@@ -15,6 +16,7 @@ async function LoginContent({
 }: {
   searchParams: Promise<{ next?: string; reason?: string }>;
 }) {
+  await connection();
   const params = await searchParams;
   const nextPath = sanitizeNextPath(params.next, "/overview");
   const configured = isSupabaseConfigured();

@@ -78,14 +78,13 @@ export function LoginForm({
 }) {
   const [state, action, pending] = useActionState(signInAction, INITIAL_STATE);
 
-  const reasonBanner =
-    !configured || reason === "unconfigured"
-      ? "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in your environment before signing in."
-      : reason === "session-expired"
-        ? "Your session expired. Sign in again to continue to your workspace."
-        : reason === "auth-link-invalid"
-          ? "That verification or recovery link is invalid or has expired. Request a new one."
-          : null;
+  const reasonBanner = !configured
+    ? "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in your environment before signing in."
+    : reason === "session-expired"
+      ? "Your session expired. Sign in again to continue to your workspace."
+      : reason === "auth-link-invalid"
+        ? "That verification or recovery link is invalid or has expired. Request a new one."
+        : null;
 
   return (
     <form action={action} className="space-y-4">
