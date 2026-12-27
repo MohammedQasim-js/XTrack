@@ -12,7 +12,9 @@ import { GlassNavbar } from "@/components/ui/glass-navbar";
 import { XTrackLogo } from "@/components/ui/xtrack-logo";
 import { DemoBar } from "@/components/workspace/demo-bar";
 import { PreviewStateProvider } from "@/components/workspace/preview-state";
+import { WorkspaceUserProvider } from "@/components/workspace/workspace-user-provider";
 import { appNavigation } from "@/config/navigation";
+import type { AuthenticatedUserDTO } from "@/lib/supabase/auth";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "xtrack.sidebar.collapsed";
@@ -49,7 +51,13 @@ function setSidebarCollapsed(next: boolean) {
   sidebarListeners.forEach((listener) => listener());
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  user,
+  children,
+}: {
+  user: AuthenticatedUserDTO;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [lastPathname, setLastPathname] = useState(pathname);
@@ -75,6 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const ActiveIcon = activeItem?.icon;
 
   return (
+    <WorkspaceUserProvider user={user}>
     <PreviewStateProvider>
       <div
         className={cn(
@@ -179,5 +188,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
     </PreviewStateProvider>
+    </WorkspaceUserProvider>
   );
 }

@@ -1,0 +1,465 @@
+/**
+ * Hand-maintained TypeScript database schema matching
+ * supabase/migrations/20261227000001_initial_xtrack_schema.sql.
+ *
+ * Replace or regenerate with `supabase gen types typescript` once linked to a
+ * live Supabase project.
+ */
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export type DocumentTypeValue =
+  | "receipt"
+  | "warranty"
+  | "renewal-notice"
+  | "invoice"
+  | "cancellation-notice"
+  | "other";
+
+export type DocumentProcessingStatus =
+  | "uploaded"
+  | "processing"
+  | "processed"
+  | "needs-review"
+  | "failed";
+
+export type VaultItemType = "product" | "subscription";
+
+export type WarrantyStartRule =
+  | "purchase_date"
+  | "delivery_date"
+  | "registration_date"
+  | "custom";
+
+export type BillingCycleValue = "weekly" | "monthly" | "quarterly" | "yearly";
+
+export type VaultItemStatus =
+  | "active"
+  | "expiring"
+  | "expired"
+  | "unconfirmed"
+  | "canceled"
+  | "archived";
+
+export type EvidenceReviewStatus =
+  | "pending"
+  | "confirmed"
+  | "rejected"
+  | "conflicting";
+
+export type DeadlineTypeValue =
+  | "warranty_expiry"
+  | "subscription_renewal"
+  | "cancellation_deadline"
+  | "action_reminder";
+
+export type DeadlineStatusValue =
+  | "upcoming"
+  | "completed"
+  | "dismissed"
+  | "missed";
+
+export type CaseTypeValue =
+  | "warranty_claim"
+  | "cancellation"
+  | "refund"
+  | "dispute"
+  | "other";
+
+export type CaseStatusValue = "open" | "in_review" | "resolved" | "closed";
+
+export type DraftTypeValue = "warranty_claim" | "cancellation";
+
+export type DraftStatusValue =
+  | "pending_review"
+  | "approved"
+  | "exported"
+  | "archived";
+
+export type AgentRunStatusValue =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type ReminderStatusValue =
+  | "scheduled"
+  | "sent"
+  | "dismissed"
+  | "failed";
+
+export type ProfileRow = {
+  id: string;
+  full_name: string;
+  timezone: string;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DocumentRow = {
+  id: string;
+  user_id: string;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  document_type: DocumentTypeValue;
+  processing_status: DocumentProcessingStatus;
+  extracted_text: string | null;
+  page_count: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VaultItemRow = {
+  id: string;
+  user_id: string;
+  document_id: string | null;
+  item_type: VaultItemType;
+  name: string;
+  merchant: string | null;
+  category: string | null;
+  amount: number | null;
+  currency: string;
+  purchase_date: string | null;
+  warranty_duration_months: number | null;
+  warranty_start_rule: WarrantyStartRule | null;
+  warranty_expiry_date: string | null;
+  billing_cycle: BillingCycleValue | null;
+  next_renewal_date: string | null;
+  status: VaultItemStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EvidenceRow = {
+  id: string;
+  user_id: string;
+  document_id: string;
+  vault_item_id: string | null;
+  field_name: string;
+  raw_value: string | null;
+  normalised_value: string | null;
+  source_text: string | null;
+  page_number: number | null;
+  character_start: number | null;
+  character_end: number | null;
+  confidence: number | null;
+  review_status: EvidenceReviewStatus;
+  extraction_model: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DeadlineRow = {
+  id: string;
+  user_id: string;
+  vault_item_id: string;
+  deadline_type: DeadlineTypeValue;
+  due_at: string;
+  status: DeadlineStatusValue;
+  source_evidence_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CaseRow = {
+  id: string;
+  user_id: string;
+  vault_item_id: string;
+  case_type: CaseTypeValue;
+  issue_description: string;
+  status: CaseStatusValue;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ActionDraftRow = {
+  id: string;
+  user_id: string;
+  case_id: string | null;
+  vault_item_id: string;
+  draft_type: DraftTypeValue;
+  subject: string;
+  draft_content: string;
+  status: DraftStatusValue;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AgentRunRow = {
+  id: string;
+  user_id: string;
+  intent: string;
+  execution_steps: Json[];
+  decision_results: { [key: string]: Json | undefined };
+  status: AgentRunStatusValue;
+  started_at: string;
+  completed_at: string | null;
+};
+
+export type ReminderEventRow = {
+  id: string;
+  user_id: string;
+  deadline_id: string;
+  reminder_key: string;
+  scheduled_for: string;
+  status: ReminderStatusValue;
+  created_at: string;
+};
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: ProfileRow;
+        Insert: {
+          id: string;
+          full_name?: string;
+          timezone?: string;
+          currency?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          full_name?: string;
+          timezone?: string;
+          currency?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      documents: {
+        Row: DocumentRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          storage_path: string;
+          file_name: string;
+          mime_type: string;
+          size_bytes: number;
+          sha256: string;
+          document_type?: DocumentTypeValue;
+          processing_status?: DocumentProcessingStatus;
+          extracted_text?: string | null;
+          page_count?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          document_type?: DocumentTypeValue;
+          processing_status?: DocumentProcessingStatus;
+          extracted_text?: string | null;
+          page_count?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      vault_items: {
+        Row: VaultItemRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          document_id?: string | null;
+          item_type: VaultItemType;
+          name: string;
+          merchant?: string | null;
+          category?: string | null;
+          amount?: number | null;
+          currency?: string;
+          purchase_date?: string | null;
+          warranty_duration_months?: number | null;
+          warranty_start_rule?: WarrantyStartRule | null;
+          warranty_expiry_date?: string | null;
+          billing_cycle?: BillingCycleValue | null;
+          next_renewal_date?: string | null;
+          status?: VaultItemStatus;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          document_id?: string | null;
+          item_type?: VaultItemType;
+          name?: string;
+          merchant?: string | null;
+          category?: string | null;
+          amount?: number | null;
+          currency?: string;
+          purchase_date?: string | null;
+          warranty_duration_months?: number | null;
+          warranty_start_rule?: WarrantyStartRule | null;
+          warranty_expiry_date?: string | null;
+          billing_cycle?: BillingCycleValue | null;
+          next_renewal_date?: string | null;
+          status?: VaultItemStatus;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "vault_items_document_fk";
+            columns: ["document_id", "user_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id", "user_id"];
+          },
+        ];
+      };
+      evidence: {
+        Row: EvidenceRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          document_id: string;
+          vault_item_id?: string | null;
+          field_name: string;
+          raw_value?: string | null;
+          normalised_value?: string | null;
+          source_text?: string | null;
+          page_number?: number | null;
+          character_start?: number | null;
+          character_end?: number | null;
+          confidence?: number | null;
+          review_status?: EvidenceReviewStatus;
+          extraction_model?: string | null;
+          confirmed_by?: string | null;
+          confirmed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          vault_item_id?: string | null;
+          raw_value?: string | null;
+          normalised_value?: string | null;
+          source_text?: string | null;
+          page_number?: number | null;
+          character_start?: number | null;
+          character_end?: number | null;
+          confidence?: number | null;
+          review_status?: EvidenceReviewStatus;
+          extraction_model?: string | null;
+          confirmed_by?: string | null;
+          confirmed_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      deadlines: {
+        Row: DeadlineRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          vault_item_id: string;
+          deadline_type: DeadlineTypeValue;
+          due_at: string;
+          status?: DeadlineStatusValue;
+          source_evidence_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          deadline_type?: DeadlineTypeValue;
+          due_at?: string;
+          status?: DeadlineStatusValue;
+          source_evidence_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      cases: {
+        Row: CaseRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          vault_item_id: string;
+          case_type: CaseTypeValue;
+          issue_description: string;
+          status?: CaseStatusValue;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          case_type?: CaseTypeValue;
+          issue_description?: string;
+          status?: CaseStatusValue;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      action_drafts: {
+        Row: ActionDraftRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          case_id?: string | null;
+          vault_item_id: string;
+          draft_type: DraftTypeValue;
+          subject: string;
+          draft_content: string;
+          status?: DraftStatusValue;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          case_id?: string | null;
+          draft_type?: DraftTypeValue;
+          subject?: string;
+          draft_content?: string;
+          status?: DraftStatusValue;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      agent_runs: {
+        Row: AgentRunRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          intent: string;
+          execution_steps?: Json[];
+          decision_results?: { [key: string]: Json | undefined };
+          status?: AgentRunStatusValue;
+          started_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          execution_steps?: Json[];
+          decision_results?: { [key: string]: Json | undefined };
+          status?: AgentRunStatusValue;
+          completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      reminder_events: {
+        Row: ReminderEventRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          deadline_id: string;
+          reminder_key: string;
+          scheduled_for: string;
+          status?: ReminderStatusValue;
+          created_at?: string;
+        };
+        Update: {
+          scheduled_for?: string;
+          status?: ReminderStatusValue;
+        };
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+}

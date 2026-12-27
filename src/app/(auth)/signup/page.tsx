@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { SignupForm } from "@/components/auth/auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { PrimaryButton, SecondaryButton } from "@/components/ui/button";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export const metadata: Metadata = {
   title: "Create account",
@@ -12,7 +13,7 @@ export default function SignupPage() {
   return (
     <AuthShell
       title="Create your XTrack account"
-      description="Account creation is not connected in this foundation build. This route is ready for Supabase Auth and the profile step in the next phase."
+      description="Start your private ownership vault protected by Row Level Security and private document storage."
       footnote={
         <>
           Already have an account?{" "}
@@ -25,14 +26,7 @@ export default function SignupPage() {
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <PrimaryButton href="/overview" fullWidth>
-          Preview the workspace
-        </PrimaryButton>
-        <SecondaryButton href="/" fullWidth>
-          Back to home
-        </SecondaryButton>
-      </div>
+      <SignupForm configured={isSupabaseConfigured()} />
     </AuthShell>
   );
 }

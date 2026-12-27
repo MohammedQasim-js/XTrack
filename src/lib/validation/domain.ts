@@ -1,0 +1,88 @@
+import * as z from "zod";
+
+export const createEvidenceSchema = z
+  .object({
+    documentId: z.uuid(),
+    vaultItemId: z.uuid().nullable().optional(),
+    fieldName: z.string().trim().min(1).max(120),
+    rawValue: z.string().nullable().optional(),
+    normalisedValue: z.string().nullable().optional(),
+    sourceText: z.string().nullable().optional(),
+    pageNumber: z.number().int().positive().nullable().optional(),
+    characterStart: z.number().int().nonnegative().nullable().optional(),
+    characterEnd: z.number().int().nonnegative().nullable().optional(),
+    confidence: z.number().min(0).max(1).nullable().optional(),
+    reviewStatus: z
+      .enum(["pending", "confirmed", "rejected", "conflicting"])
+      .default("pending"),
+    extractionModel: z.string().trim().max(120).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.characterStart == null ||
+      data.characterEnd == null ||
+      data.characterEnd >= data.characterStart,
+    { error: "characterEnd must be greater than or equal to characterStart." },
+  );
+
+export const createDeadlineSchema = z.object({
+  vaultItemId: z.uuid(),
+  deadlineType: z.enum([
+    "warranty_expiry",
+    "subscription_renewal",
+    "cancellation_deadline",
+    "action_reminder",
+  ]),
+  dueAt: z.iso.datetime(),
+  status: z
+    .enum(["upcoming", "completed", "dismissed", "missed"])
+    .default("upcoming"),
+  sourceEvidenceId: z.uuid().nullable().optional(),
+});
+
+export const createCaseSchema = z.object({
+  vaultItemId: z.uuid(),
+  caseType: z.enum([
+    "warranty_claim",
+    "cancellation",
+    "refund",
+    "dispute",
+    "other",
+  ]),
+  issueDescription: z.string().trim().min(1).max(4000),
+  status: z.enum(["open", "in_review", "resolved", "closed"]).default("open"),
+});
+
+export const createActionDraftSchema = z.object({
+  caseId: z.uuid().nullable().optional(),
+  vaultItemId: z.uuid(),
+  draftType: z.enum(["warranty_claim", "cancellation"]),
+  subject: z.string().trim().min(1).max(240),
+  draftContent: z.string().min(1).max(20000),
+  status: z
+    .enum(["pending_review", "approved", "exported", "archived"])
+    .default("pending_review"),
+});
+
+export const updateActionDraftStatusSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(["pending_review", "approved", "exported", "archived"]),
+});
+
+export const createAgentRunSchema = z.object({
+  intent: z.string().trim().min(1).max(1000),
+  executionSteps: z.array(z.unknown()).default([]),
+  decisionResults: z.record(z.string(), z.unknown()).default({}),
+  status: z
+    .enum(["pending", "running", "completed", "failed", "cancelled"])
+    .default("pending"),
+});
+
+export const createReminderEventSchema = z.object({
+  deadlineId: z.uuid(),
+  reminderKey: z.string().trim().min(1).max(160),
+  scheduledFor: z.iso.datetime(),
+  status: z
+    .enum(["scheduled", "sent", "dismissed", "failed"])
+    .default("scheduled"),
+});

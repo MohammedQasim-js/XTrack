@@ -87,7 +87,7 @@ export function usePreviewState(): PreviewStateValue {
 }
 
 const VIEW_OPTIONS: Array<{ value: PreviewView; label: string }> = [
-  { value: "ready", label: "Ready · sample data" },
+  { value: "ready", label: "Ready · live view" },
   { value: "loading", label: "Loading skeleton" },
   { value: "error", label: "Error state" },
 ];

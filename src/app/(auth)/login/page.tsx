@@ -1,18 +1,42 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
+import { LoginForm } from "@/components/auth/auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { PrimaryButton, SecondaryButton } from "@/components/ui/button";
+import { isSupabaseConfigured, sanitizeNextPath } from "@/lib/supabase/config";
 
 export const metadata: Metadata = {
   title: "Sign in",
 };
 
-export default function LoginPage() {
+async function LoginContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; reason?: string }>;
+}) {
+  const params = await searchParams;
+  const nextPath = sanitizeNextPath(params.next, "/overview");
+  const configured = isSupabaseConfigured();
+
+  return (
+    <LoginForm
+      nextPath={nextPath}
+      reason={params.reason}
+      configured={configured}
+    />
+  );
+}
+
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; reason?: string }>;
+}) {
   return (
     <AuthShell
       title="Sign in to XTrack"
-      description="Supabase Auth is not connected in this foundation build. This route is ready for the working sign-in form in the next step."
+      description="Access your private ownership vault, verified evidence, and upcoming deadlines."
       footnote={
         <>
           New to XTrack?{" "}
@@ -25,14 +49,17 @@ export default function LoginPage() {
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <PrimaryButton href="/overview" fullWidth>
-          Preview the workspace
-        </PrimaryButton>
-        <SecondaryButton href="/" fullWidth>
-          Back to home
-        </SecondaryButton>
-      </div>
+      <Suspense
+        fallback={
+          <div className="space-y-4">
+            <div className="xt-skeleton h-11 w-full rounded-xl" />
+            <div className="xt-skeleton h-11 w-full rounded-xl" />
+            <div className="xt-skeleton h-11 w-full rounded-full" />
+          </div>
+        }
+      >
+        <LoginContent searchParams={searchParams} />
+      </Suspense>
     </AuthShell>
   );
 }

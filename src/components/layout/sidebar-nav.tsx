@@ -4,10 +4,11 @@ import { LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { signOutAction } from "@/app/actions/auth";
 import { IconButton } from "@/components/ui/button";
 import { XTrackLogo } from "@/components/ui/xtrack-logo";
+import { useWorkspaceUser } from "@/components/workspace/workspace-user-provider";
 import { appNavigation } from "@/config/navigation";
-import { demoUser } from "@/lib/demo/data";
 import { cn } from "@/lib/utils";
 import type { NavItem } from "@/types";
 
@@ -86,6 +87,7 @@ export function SidebarNav({
   onToggleCollapse,
 }: SidebarNavProps) {
   const pathname = usePathname();
+  const user = useWorkspaceUser();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -152,52 +154,54 @@ export function SidebarNav({
           <Link
             href="/settings"
             onClick={onNavigate}
-            title={`${demoUser.name} · Demo profile`}
-            aria-label={`${demoUser.name}, demo profile. Open Settings`}
+            title={`${user.fullName} · Signed in`}
+            aria-label={`${user.fullName}. Open Settings`}
             className="inline-flex size-10 items-center justify-center rounded-full border border-xtrack-orange/50 bg-gradient-to-br from-xtrack-primary/70 to-xtrack-deep-teal text-xs font-bold text-white"
           >
-            {demoUser.initials}
+            {user.initials}
           </Link>
-          <Link
-            href="/login"
-            onClick={onNavigate}
-            title="Sign out"
-            aria-label="Sign out and return to sign in"
-            className="inline-flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-white/[0.08] hover:text-ink"
-          >
-            <LogOut aria-hidden="true" className="size-4" />
-          </Link>
+          <form action={signOutAction}>
+            <button
+              type="submit"
+              title="Sign out"
+              aria-label="Sign out"
+              className="inline-flex size-8 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-white/[0.08] hover:text-ink"
+            >
+              <LogOut aria-hidden="true" className="size-4" />
+            </button>
+          </form>
         </div>
       ) : (
         <div className="mt-4 rounded-2xl border border-line bg-xtrack-deep-teal/25 p-3.5">
           <div className="flex items-center gap-3">
             <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-xtrack-orange/50 bg-gradient-to-br from-xtrack-primary/70 to-xtrack-deep-teal text-xs font-bold text-white">
-              {demoUser.initials}
+              {user.initials}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-ink">
-                {demoUser.name}
+                {user.fullName}
               </p>
               <p className="truncate text-xs text-ink-subtle">
-                {demoUser.email}
+                {user.email}
               </p>
             </div>
-            <Link
-              href="/login"
-              onClick={onNavigate}
-              title="Sign out"
-              aria-label="Sign out and return to sign in"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-white/[0.08] hover:text-ink"
-            >
-              <LogOut aria-hidden="true" className="size-4" />
-            </Link>
+            <form action={signOutAction}>
+              <button
+                type="submit"
+                title="Sign out"
+                aria-label="Sign out"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-white/[0.08] hover:text-ink"
+              >
+                <LogOut aria-hidden="true" className="size-4" />
+              </button>
+            </form>
           </div>
           <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-white/[0.04] px-2 py-1 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-ink-subtle">
             <span
               aria-hidden="true"
-              className="size-1.5 rounded-full bg-xtrack-orange"
+              className="size-1.5 rounded-full bg-xtrack-primary"
             />
-            Demo profile
+            Verified session
           </p>
         </div>
       )}

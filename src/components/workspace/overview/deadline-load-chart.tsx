@@ -1,9 +1,8 @@
 import { daysBetween, formatShortDate } from "@/lib/format";
-import type { DemoTimelineEvent } from "@/lib/demo/data";
 import { cn } from "@/lib/utils";
 
 interface DeadlineLoadChartProps {
-  events: DemoTimelineEvent[];
+  events: Array<{ date: string }>;
   today: string;
   weeks?: number;
 }
@@ -81,8 +80,7 @@ export function DeadlineLoadChart({
 
       <p className="xt-caption mt-4 text-ink-muted">
         <span className="font-semibold text-ink">{total} events</span> fall in
-        the next {weeks} weeks. The orange bar is the current week. Every date
-        here comes from the demo timeline.
+        the next {weeks} weeks. The orange bar is the current week.
       </p>
 
       <table className="sr-only">
