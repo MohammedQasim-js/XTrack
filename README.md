@@ -46,11 +46,11 @@ XTrack connects **documents → field-level evidence → products & subscription
 
 ### Target Users
 
-| User | Need | XTrack Value |
-| --- | --- | --- |
-| **Digital-first consumer** | Track gadgets, accessories, appliances, and receipts. | Searchable ownership vault with warranty evidence and an issue-to-claim workflow. |
-| **Subscription-heavy user** | Remember renewals and avoid unwanted recurring charges. | Renewal timeline, amount visibility, reminders, and cancellation preparation. |
-| **Busy household manager** | Maintain records across multiple purchases and services. | Central private workspace for source documents and upcoming attention items. |
+| User                        | Need                                                     | XTrack Value                                                                      |
+| --------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Digital-first consumer**  | Track gadgets, accessories, appliances, and receipts.    | Searchable ownership vault with warranty evidence and an issue-to-claim workflow. |
+| **Subscription-heavy user** | Remember renewals and avoid unwanted recurring charges.  | Renewal timeline, amount visibility, reminders, and cancellation preparation.     |
+| **Busy household manager**  | Maintain records across multiple purchases and services. | Central private workspace for source documents and upcoming attention items.      |
 
 ### Core Architecture Principle
 
@@ -87,13 +87,13 @@ flowchart LR
 
 ### AI vs. Application Code Responsibilities
 
-| AI (Perplexity Decider V1.3) May Do | Application Code Must Do |
-| --- | --- |
-| Classify user intent into a fixed playbook set | Authenticate users and enforce tenant isolation (RLS) |
-| Classify document category into allowed enum labels | Parse and normalize dates, amounts, currencies, and billing cycles |
-| Locate relevant text passages with source spans | Perform calendar-aware warranty & renewal arithmetic |
-| Evaluate bounded yes/no conditions (`noul`) | Enforce state transitions, Zod schemas, and approval gates |
-| Assign an ordered review-triage rubric (`score`) | Persist records, generate templates, and prevent unapproved external actions |
+| AI (Perplexity Decider V1.3) May Do                 | Application Code Must Do                                                     |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Classify user intent into a fixed playbook set      | Authenticate users and enforce tenant isolation (RLS)                        |
+| Classify document category into allowed enum labels | Parse and normalize dates, amounts, currencies, and billing cycles           |
+| Locate relevant text passages with source spans     | Perform calendar-aware warranty & renewal arithmetic                         |
+| Evaluate bounded yes/no conditions (`noul`)         | Enforce state transitions, Zod schemas, and approval gates                   |
+| Assign an ordered review-triage rubric (`score`)    | Persist records, generate templates, and prevent unapproved external actions |
 
 ### Agent Orchestration Flow
 
@@ -131,29 +131,29 @@ XTrack integrates **`perplexity/pplx-decider-v1.3:free`** exclusively through Op
 
 ### Closed Intent Routing (`USER_INTENT_CRITERIA`)
 
-| Intent Key | Meaning |
-| --- | --- |
-| `warranty_check` | User wants to check a product warranty. |
-| `claim_draft` | User wants a warranty claim draft. |
-| `renewal_query` | User wants subscription renewal information. |
-| `cancellation_draft` | User wants a cancellation request draft. |
-| `document_lookup` | User wants to find a document. |
-| `create_reminder` | User wants to create a reminder. |
-| `general_help` | General product assistance. |
-| `needs_clarification` | The request is ambiguous or insufficient. |
+| Intent Key            | Meaning                                      |
+| --------------------- | -------------------------------------------- |
+| `warranty_check`      | User wants to check a product warranty.      |
+| `claim_draft`         | User wants a warranty claim draft.           |
+| `renewal_query`       | User wants subscription renewal information. |
+| `cancellation_draft`  | User wants a cancellation request draft.     |
+| `document_lookup`     | User wants to find a document.               |
+| `create_reminder`     | User wants to create a reminder.             |
+| `general_help`        | General product assistance.                  |
+| `needs_clarification` | The request is ambiguous or insufficient.    |
 
 ### Document Category Mapping (`DOCUMENT_CLASSIFICATION_CRITERIA`)
 
 Decider `choice` keys are explicitly mapped to XTrack's database enum:
 
-| Decider Key | Database Enum (`document_type`) | Display Label |
-| --- | --- | --- |
-| `purchase_receipt` | `purchase-receipt` | Purchase receipt |
-| `invoice` | `invoice` | Invoice |
-| `warranty_card` | `warranty-card` | Warranty card |
-| `warranty_policy` | `warranty-policy` | Warranty policy |
-| `subscription_notice` | `subscription-renewal-notice` | Subscription renewal notice |
-| `other` | `other` | Other |
+| Decider Key           | Database Enum (`document_type`) | Display Label               |
+| --------------------- | ------------------------------- | --------------------------- |
+| `purchase_receipt`    | `purchase-receipt`              | Purchase receipt            |
+| `invoice`             | `invoice`                       | Invoice                     |
+| `warranty_card`       | `warranty-card`                 | Warranty card               |
+| `warranty_policy`     | `warranty-policy`               | Warranty policy             |
+| `subscription_notice` | `subscription-renewal-notice`   | Subscription renewal notice |
+| `other`               | `other`                         | Other                       |
 
 ### Evidence Triage Rubric
 
@@ -196,15 +196,15 @@ flowchart TD
 
 ### Upload Validation Limits
 
-| Control | Limit / Rule |
-| --- | --- |
-| Supported formats | `.pdf`, `.jpg`, `.jpeg`, `.png` (`application/pdf`, `image/jpeg`, `image/png`) |
-| Signature check | Binary magic-byte sniffing (`%PDF-`, PNG `IHDR`, JPEG SOI/SOF) matched against extension and declared MIME |
-| Max file size | **10 MB** (`10,485,760` bytes) |
-| PDF controls | Max **25 pages**; encrypted/password-protected and corrupt PDFs rejected |
-| Image dimensions | Min **100×100 px**, max **12,000×12,000 px** |
-| Quality warnings | Low-resolution warning below **650 px** width; low-OCR confidence warning below **60%** |
-| Duplicate protection | Per-user `UNIQUE(user_id, sha256)` — never silently merges or overwrites records |
+| Control              | Limit / Rule                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Supported formats    | `.pdf`, `.jpg`, `.jpeg`, `.png` (`application/pdf`, `image/jpeg`, `image/png`)                             |
+| Signature check      | Binary magic-byte sniffing (`%PDF-`, PNG `IHDR`, JPEG SOI/SOF) matched against extension and declared MIME |
+| Max file size        | **10 MB** (`10,485,760` bytes)                                                                             |
+| PDF controls         | Max **25 pages**; encrypted/password-protected and corrupt PDFs rejected                                   |
+| Image dimensions     | Min **100×100 px**, max **12,000×12,000 px**                                                               |
+| Quality warnings     | Low-resolution warning below **650 px** width; low-OCR confidence warning below **60%**                    |
+| Duplicate protection | Per-user `UNIQUE(user_id, sha256)` — never silently merges or overwrites records                           |
 
 ### Processing States
 
@@ -212,11 +212,11 @@ flowchart TD
 
 ### 14 Candidate Extracted Fields
 
-| Group | Fields |
-| --- | --- |
-| **Purchase & product details** | `merchant`, `product_name`, `invoice_number`, `purchase_date` (raw), `amount` (raw), `currency` (raw) |
-| **Warranty wording** | `warranty_duration`, `warranty_coverage`, `warranty_start_condition` |
-| **Subscription & billing** | `subscription_provider`, `billing_amount`, `billing_interval`, `next_renewal_date` (raw), `cancellation_terms` |
+| Group                          | Fields                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **Purchase & product details** | `merchant`, `product_name`, `invoice_number`, `purchase_date` (raw), `amount` (raw), `currency` (raw)          |
+| **Warranty wording**           | `warranty_duration`, `warranty_coverage`, `warranty_start_condition`                                           |
+| **Subscription & billing**     | `subscription_provider`, `billing_amount`, `billing_interval`, `next_renewal_date` (raw), `cancellation_terms` |
 
 Missing fields remain `null`. Extracted evidence preserves `raw_value`, `normalised_value`, `source_text`, `page_number`, `character_start`, `character_end` (exact, non-fabricated spans referring to the unchanged state text sent to Decider), `extraction_method` (`pdf-text`, `pdf-ocr`, `image-ocr`, or `manual`), `confidence`, `review_status`, and ambiguity/clarification prompts.
 
@@ -224,20 +224,20 @@ Missing fields remain `null`. Extracted evidence preserves `raw_value`, `normali
 
 ## Tech Stack
 
-| Layer | Technology | Version / Notes |
-| --- | --- | --- |
-| Framework | Next.js (App Router, Turbopack, Cache Components) | `16.5.3` |
-| UI Library | React / React DOM | `19.3.1` |
-| Language | TypeScript | `5` |
-| Styling | Tailwind CSS + custom XTrack glassmorphism tokens | `4.3.3` |
-| UI Primitives | Radix UI (`dialog`, `dropdown-menu`), Lucide React, Motion | `1.3.7` / `2.3.2` / `1.96.0` / `15.0.3` |
-| Validation | Zod | `4.6.7` |
-| Auth & SSR | Supabase Auth + `@supabase/ssr` | `0.12.7` |
-| Database & Storage | Supabase PostgreSQL (RLS) + `@supabase/supabase-js` | `2.121.0` |
-| PDF Extraction | `pdfjs-dist` (worker served from `public/pdf.worker.min.mjs`) | `6.5.438` |
-| OCR | `tesseract.js` | `7.0.0` |
-| AI Decisions | OpenRouter Decisions API (`perplexity/pplx-decider-v1.3:free`) | Server-only |
-| Hosting | Vercel | Production: `https://x-track-mu.vercel.app` |
+| Layer              | Technology                                                     | Version / Notes                             |
+| ------------------ | -------------------------------------------------------------- | ------------------------------------------- |
+| Framework          | Next.js (App Router, Turbopack, Cache Components)              | `16.5.3`                                    |
+| UI Library         | React / React DOM                                              | `19.3.1`                                    |
+| Language           | TypeScript                                                     | `5`                                         |
+| Styling            | Tailwind CSS + custom XTrack glassmorphism tokens              | `4.3.3`                                     |
+| UI Primitives      | Radix UI (`dialog`, `dropdown-menu`), Lucide React, Motion     | `1.3.7` / `2.3.2` / `1.96.0` / `15.0.3`     |
+| Validation         | Zod                                                            | `4.6.7`                                     |
+| Auth & SSR         | Supabase Auth + `@supabase/ssr`                                | `0.12.7`                                    |
+| Database & Storage | Supabase PostgreSQL (RLS) + `@supabase/supabase-js`            | `2.121.0`                                   |
+| PDF Extraction     | `pdfjs-dist` (worker served from `public/pdf.worker.min.mjs`)  | `6.5.438`                                   |
+| OCR                | `tesseract.js`                                                 | `7.0.0`                                     |
+| AI Decisions       | OpenRouter Decisions API (`perplexity/pplx-decider-v1.3:free`) | Server-only                                 |
+| Hosting            | Vercel                                                         | Production: `https://x-track-mu.vercel.app` |
 
 ---
 
@@ -245,44 +245,48 @@ Missing fields remain `null`. Extracted evidence preserves `raw_value`, `normali
 
 This repository reflects the active implementation aligned with [`XTrack_Architecture_Blueprint_v1.1.pdf`](./XTrack_Architecture_Blueprint_v1.1.pdf). The table below distinguishes what is live today versus blueprint items planned next:
 
-| Area | Status | Details |
-| --- | --- | --- |
-| Public Landing Page (`/`, `/privacy`, `/terms`) | Implemented | Preserved marketing experience using XTrack's four-colour glassmorphism design. |
-| Authentication (`/login`, `/signup`, `/forgot-password`, `/reset-password`) | Implemented | Supabase cookie-based SSR auth, `src/proxy.ts` session refresh, safe callback redirects. |
-| Database Schema, RLS & Private Storage | Implemented | 2 SQL migrations covering 9 tables, composite tenant-safe FKs, SHA-256 uniqueness, private `xtrack-documents` bucket. |
-| Overview Dashboard (`/overview`) | Implemented | Live Supabase metrics, Attention Required, Upcoming Timeline, Deadline Load chart, Recent Activity, Ask XTrack handoff. |
-| My Vault (`/vault`) | Implemented | Live CRUD for products and subscriptions, search, filter, sort, grid/list view, details drawer, archive. |
-| Document Ingestion & Review (`/documents`, `/documents/[id]`) | Implemented | Drag-and-drop upload, signature/size/page validation, SHA-256 dedupe, PDF.js + Tesseract.js OCR, modular Decider V1.3 extraction, split-screen review, promote confirmed facts to `vault_items`. |
-| AI Agent (`/agent`) | Implemented | Live rate-limited Perplexity Decider V1.3 intent classification, real Supabase RLS tool lookups, evidence links, clarification cards, audit run history (`agent_runs`). |
-| Timeline (`/timeline`) & Draft Center (`/drafts`) | Live Read Views | Displays real Supabase `deadlines` and `action_drafts` with clean empty states (no mock records shown as user data). |
-| Settings (`/settings`) | Implemented | Profile, currency, timezone, preferences, JSON account data export (`/api/account/export`), security & sign-out. |
-| Automated claim/cancellation draft builder & CRUD endpoints | Planned (Blueprint §8–12) | `draft_builder` tool is intentionally skipped in `/api/ai/agent`; versioned template generation & full edit/approve/export lifecycle are next. |
-| Deterministic warranty/renewal deadline auto-creation & reminders | Planned (Blueprint §9–10, §16) | `deadlines` and `reminder_events` tables exist; scheduled reminder processing (e.g., Vercel Schedules) is future work. |
-| External email / push / provider submissions | Non-Goal (MVP) | Never submits claims or cancels subscriptions automatically. |
+| Area                                                                        | Status                         | Details                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public Landing Page (`/`, `/privacy`, `/terms`)                             | Implemented                    | Parallax-driven marketing experience using XTrack's four-colour glassmorphism design.                                                                                                                                        |
+| Authentication (`/login`, `/signup`, `/forgot-password`, `/reset-password`) | Implemented                    | Supabase cookie-based SSR auth, `src/proxy.ts` session refresh, safe callback redirects.                                                                                                                                     |
+| Database Schema, RLS & Private Storage                                      | Implemented                    | 5 SQL migrations covering 9 tables, composite tenant-safe FKs, SHA-256 uniqueness, private `xtrack-documents` bucket.                                                                                                        |
+| Overview Dashboard (`/overview`)                                            | Implemented                    | Live KPIs (pending drafts, upcoming renewals, upcoming warranty expiries, items requiring clarification, recent agent activity) + unified chronological Activity History.                                                    |
+| My Vault (`/vault`, `/vault/[id]`)                                          | Implemented                    | Full CRUD, archive, search/filter/sort, Action Readiness filter, Product & Subscription detail pages, field-level `VERIFIED`/`USER_PROVIDED`/`NEEDS_REVIEW`/`CONFLICT`/`MISSING` status, issue reporting, and deadline sync. |
+| Deterministic Rules Engine (`src/lib/rules/`)                               | Implemented                    | Calendar-month warranty calculations (`purchase_date` start rule, month-end clamping), 6 subscription billing cycles (never inferred), strict & ambiguous date parsing, qualitative Action Readiness.                        |
+| Document Ingestion & Review (`/documents`, `/documents/[id]`)               | Implemented                    | Drag-and-drop upload, signature/size/page validation, SHA-256 dedupe, PDF.js + Tesseract.js OCR, modular Decider V1.3 extraction, split-screen review, promote confirmed facts to `vault_items` + auto-sync deadlines.       |
+| Stateful Agent Orchestrator (`/agent`)                                      | Implemented                    | Single central orchestrator (`src/lib/agent/`), 12 persisted `agent_runs` states, 11 Zod-validated tools, 4 code-defined playbooks, disambiguation candidates, retry + manual continuation on failure.                       |
+| Draft Center & Approval (`/drafts`)                                         | Implemented                    | Versioned claim & cancellation templates (confirmed facts only), 6 approval states, editor with restore original, mandatory approval checkbox, copy / TXT / multi-page PDF export.                                           |
+| Timeline & Reminders (`/timeline`)                                          | Implemented                    | Live Supabase deadlines (rules-managed + manual) with filters/sorting plus deduplicated in-app reminders (complete / snooze / dismiss / refresh).                                                                            |
+| Settings (`/settings`)                                                      | Implemented                    | Profile, currency, timezone, preferences, JSON account data export (`/api/account/export`), security & sign-out.                                                                                                             |
+| External email / push / provider submissions                                | Non-Goal (MVP)                 | Never submits claims or cancels subscriptions automatically.                                                                                                                                                                 |
 
 ---
 
 ## How to Use XTrack
 
 ### 1. Explore the Landing Page & Sign In
+
 - Visit `/` to explore XTrack's public overview, warranty workflow story, and privacy/terms pages (`/privacy`, `/terms`).
 - Open `/signup` to create an account (a `profiles` row is provisioned automatically via database trigger), or `/login` to sign in.
 - Use `/forgot-password` and `/reset-password` if password recovery is enabled in your Supabase Auth settings.
 - All workspace routes require a verified session and redirect unauthenticated visitors to `/login`.
 
 ### 2. Monitor Everything from Overview (`/overview`)
+
 - View four live summary cards: **Total tracked items**, **Active subscriptions**, **Confirmed warranty periods**, and **Upcoming renewals** (next 30 days).
 - Review **Attention Required** for products missing documents, conflicting evidence rows, or deadlines due within 14 days.
 - Inspect the **Upcoming Timeline**, **Deadline load** 6-week chart, and **Recent Activity** (uploads, draft updates, agent runs).
 - Type a question or click a suggested prompt in **Ask XTrack** to jump directly to `/agent` with that prompt preloaded.
 
 ### 3. Manage Products & Subscriptions in My Vault (`/vault`)
+
 - Switch between **Products** and **Subscriptions**.
 - Use **Search**, **Filters**, **Sorting**, and **Grid / List** view toggles.
 - Create, edit, or archive items manually (with Zod validation and server-side ownership checks).
 - Open an item's details sheet to inspect merchant/provider, purchase date, amount, currency, warranty expiry, billing cycle, next renewal, status, and linked document evidence.
 
 ### 4. Upload & Process Documents (`/documents`)
+
 - Drag and drop or select a **PDF**, **JPG**, or **PNG** (max 10 MB; PDFs up to 25 pages; images 100–12,000 px) and choose an initial document category.
 - XTrack validates file signatures, checks for duplicate SHA-256 hashes inside your account, stores the file privately under `<user_id>/<document_id>/<filename>`, and records status `UPLOADED`.
 - Run processing right from the workspace:
@@ -292,6 +296,7 @@ This repository reflects the active implementation aligned with [`XTrack_Archite
 - Search and filter uploaded documents by category or processing state (`UPLOADED`, `PROCESSING`, `EXTRACTED`, `NEEDS_REVIEW`, `CONFIRMED`, `OCR_FAILED`).
 
 ### 5. Review Evidence & Confirm to Vault (`/documents/[id]`)
+
 - **Left pane:** Original document preview served via a short-lived (60s) signed URL, with page navigation and zoom controls.
 - **Right pane:** All 14 candidate fields grouped into **Purchase & product details**, **Warranty wording**, and **Subscription & billing**.
 - For each field, inspect the source snippet, page number, character span (when present), extraction method, and confidence/status badge.
@@ -299,12 +304,14 @@ This repository reflects the active implementation aligned with [`XTrack_Archite
 - Click **Confirm** to promote verified facts into `vault_items` — unconfirmed fields stay `NEEDS_REVIEW` and never become trusted vault data automatically.
 
 ### 6. Ask the AI Agent (`/agent`)
-- Type a question (e.g., *"Check my warranty"*, *"Show upcoming renewals"*, *"Find missing warranty information"*) or click a suggested prompt to load it into the composer — no API call runs until you submit.
+
+- Type a question (e.g., _"Check my warranty"_, _"Show upcoming renewals"_, _"Find missing warranty information"_) or click a suggested prompt to load it into the composer — no API call runs until you submit.
 - On submit, XTrack sends **1** rate-limited Decider V1.3 request to classify intent and executes real Supabase RLS lookups across your vault, documents, evidence, deadlines, and drafts.
 - Inspect the **Agent execution panel** (real tool runs + durations + skipped `draft_builder`), **Retrieved evidence panel** (clickable links back to `/vault` or `/documents/[id]`), **Clarification cards**, and recent persisted `agent_runs`.
 - Wait for the live cooldown countdown (`Wait Xs`) between submissions. If OpenRouter returns `429` or is unconfigured, XTrack displays a clear status banner and still answers using direct Supabase lookups.
 
 ### 7. Track Deadlines, Drafts & Account Settings
+
 - **Timeline (`/timeline`):** Chronological view of persisted `warranty_expiry`, `subscription_renewal`, `cancellation_deadline`, and `action_reminder` records.
 - **Draft Center (`/drafts`):** View saved warranty claim and cancellation drafts grouped across **Pending review**, **Approved for export**, and **Exported drafts**.
 - **Settings (`/settings`):** Update your display name, default currency, timezone, and preferences; download a full JSON export of your account data via **Export data** (`/api/account/export`); review security controls and sign out.
@@ -315,20 +322,21 @@ This repository reflects the active implementation aligned with [`XTrack_Archite
 ## Database Schema & Security
 
 Migrations live under `supabase/migrations/`:
+
 - `20261227000001_initial_xtrack_schema.sql` — 9 tables, triggers (`handle_new_user`, `set_updated_at`), composite tenant-safe foreign keys `(parent_id, user_id)`, `UNIQUE(user_id, sha256)`, `revoke all ... from anon`, RLS policies using `(select auth.uid())`, and private `xtrack-documents` bucket policies.
 - `20261227000002_document_ingestion_pipeline.sql` — tightens PDF/JPG/PNG MIME constraints, 6 canonical categories, 6 uppercase processing states, OCR metadata columns on `documents`, and extraction/ambiguity columns on `evidence`.
 
-| Table | Purpose |
-| --- | --- |
-| `profiles` | User profile, display name, timezone, and default currency (auto-created on signup). |
-| `documents` | Uploaded file metadata, private Storage path, SHA-256 hash, category, processing state, extracted text, page count, OCR metadata. |
-| `vault_items` | Tracked products and subscriptions (soft-archivable), purchase/warranty fields, billing cycle, next renewal, status. |
-| `evidence` | Field-level provenance linking raw/normalised values to source text, page number, character spans, extraction method, confidence, review status, and clarifications. |
-| `deadlines` | Chronological warranty expiries, renewals, cancellation deadlines, and action reminders. |
-| `cases` | User-reported warranty issues or cancellation tasks linked to a vault item. |
-| `action_drafts` | Editable claim and cancellation drafts (`pending_review`, `approved`, `exported`). |
-| `agent_runs` | Audit log of agent intents, tool execution steps, bounded decision results, status, and timestamps. |
-| `reminder_events` | Deduplicated in-app reminder records keyed by `reminder_key`. |
+| Table             | Purpose                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profiles`        | User profile, display name, timezone, and default currency (auto-created on signup).                                                                                 |
+| `documents`       | Uploaded file metadata, private Storage path, SHA-256 hash, category, processing state, extracted text, page count, OCR metadata.                                    |
+| `vault_items`     | Tracked products and subscriptions (soft-archivable), purchase/warranty fields, billing cycle, next renewal, status.                                                 |
+| `evidence`        | Field-level provenance linking raw/normalised values to source text, page number, character spans, extraction method, confidence, review status, and clarifications. |
+| `deadlines`       | Chronological warranty expiries, renewals, cancellation deadlines, and action reminders.                                                                             |
+| `cases`           | User-reported warranty issues or cancellation tasks linked to a vault item.                                                                                          |
+| `action_drafts`   | Editable claim and cancellation drafts (`pending_review`, `approved`, `exported`).                                                                                   |
+| `agent_runs`      | Audit log of agent intents, tool execution steps, bounded decision results, status, and timestamps.                                                                  |
+| `reminder_events` | Deduplicated in-app reminder records keyed by `reminder_key`.                                                                                                        |
 
 ### Private Storage Bucket
 
@@ -343,22 +351,22 @@ Migrations live under `supabase/migrations/`:
 
 All routes under `/api/*` verify the authenticated session via server-side cookies and validate input with Zod.
 
-| Endpoint | Method | Purpose |
-| --- | --- | --- |
-| `/auth/callback` | `GET` | Supabase OAuth / email confirmation / recovery callback handler. |
-| `/auth/signout` | `POST` | Clears the authenticated session and redirects to `/`. |
-| `/api/documents/upload` | `POST` | Validates multipart file (signature, MIME, size, pages/dimensions, SHA-256), uploads to private Storage, inserts `UPLOADED` row. |
-| `/api/documents/[id]` | `GET` / `PATCH` / `DELETE` | Fetch document + evidence, update metadata, or delete owned document. |
-| `/api/documents/[id]/signed-url` | `GET` | Generates a 60s signed preview URL for an owned document. |
-| `/api/documents/[id]/process/start` | `POST` | Marks an owned document as `PROCESSING`. |
-| `/api/documents/[id]/process/complete` | `POST` | Saves extracted/OCR text, runs modular extraction (Decider V1.3 + fallback), persists candidate evidence rows. |
-| `/api/documents/[id]/process/fail` | `POST` | Persists `OCR_FAILED` status and bounded error details. |
-| `/api/documents/[id]/evidence` | `PATCH` | Reviews, edits, clarifies, or marks extracted evidence fields. |
-| `/api/documents/[id]/confirm-to-vault` | `POST` | Promotes explicitly confirmed document evidence into `vault_items`. |
-| `/api/ai/agent` | `POST` | Rate-limited single-shot Decider V1.3 intent routing + real Supabase RLS lookups + `agent_runs` audit insert. |
-| `/api/ai/intent` | `POST` | Read-only user intent classification via Perplexity Decider V1.3. |
-| `/api/ai/assess-evidence` | `POST` | Read-only document classification and evidence sufficiency assessment. |
-| `/api/account/export` | `GET` | Downloads the authenticated user's account data as `xtrack-data-export.json`. |
+| Endpoint                               | Method                     | Purpose                                                                                                                          |
+| -------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `/auth/callback`                       | `GET`                      | Supabase OAuth / email confirmation / recovery callback handler.                                                                 |
+| `/auth/signout`                        | `POST`                     | Clears the authenticated session and redirects to `/`.                                                                           |
+| `/api/documents/upload`                | `POST`                     | Validates multipart file (signature, MIME, size, pages/dimensions, SHA-256), uploads to private Storage, inserts `UPLOADED` row. |
+| `/api/documents/[id]`                  | `GET` / `PATCH` / `DELETE` | Fetch document + evidence, update metadata, or delete owned document.                                                            |
+| `/api/documents/[id]/signed-url`       | `GET`                      | Generates a 60s signed preview URL for an owned document.                                                                        |
+| `/api/documents/[id]/process/start`    | `POST`                     | Marks an owned document as `PROCESSING`.                                                                                         |
+| `/api/documents/[id]/process/complete` | `POST`                     | Saves extracted/OCR text, runs modular extraction (Decider V1.3 + fallback), persists candidate evidence rows.                   |
+| `/api/documents/[id]/process/fail`     | `POST`                     | Persists `OCR_FAILED` status and bounded error details.                                                                          |
+| `/api/documents/[id]/evidence`         | `PATCH`                    | Reviews, edits, clarifies, or marks extracted evidence fields.                                                                   |
+| `/api/documents/[id]/confirm-to-vault` | `POST`                     | Promotes explicitly confirmed document evidence into `vault_items`.                                                              |
+| `/api/ai/agent`                        | `POST`                     | Rate-limited single-shot Decider V1.3 intent routing + real Supabase RLS lookups + `agent_runs` audit insert.                    |
+| `/api/ai/intent`                       | `POST`                     | Read-only user intent classification via Perplexity Decider V1.3.                                                                |
+| `/api/ai/assess-evidence`              | `POST`                     | Read-only document classification and evidence sufficiency assessment.                                                           |
+| `/api/account/export`                  | `GET`                      | Downloads the authenticated user's account data as `xtrack-data-export.json`.                                                    |
 
 Mutations for authentication and vault/profile items are also handled through Next.js Server Actions in `src/app/actions/auth.ts` and `src/app/actions/vault.ts`.
 
@@ -408,14 +416,20 @@ OPENROUTER_MODEL=perplexity/pplx-decider-v1.3:free
 
 ### 3. Apply Supabase Migrations
 
-Run both SQL migrations in order via the Supabase SQL Editor or Supabase CLI:
+Run all five SQL migrations **in order** via the Supabase SQL Editor or Supabase CLI:
 
 1. `supabase/migrations/20261227000001_initial_xtrack_schema.sql`
 2. `supabase/migrations/20261227000002_document_ingestion_pipeline.sql`
+3. `supabase/migrations/20261227000003_ownership_vault_rules.sql`
+4. `supabase/migrations/20261227000004_agent_orchestrator_states.sql`
+5. `supabase/migrations/20261227000005_draft_center_reminders.sql`
+
+If updating an existing project, run `notify pgrst, 'reload schema';` in SQL Editor afterward so PostgREST picks up new columns immediately.
 
 ### 4. Configure Supabase Auth URLs
 
 In **Supabase Dashboard → Authentication → URL Configuration**:
+
 - **Site URL:** `http://localhost:3000` (local) or `https://x-track-mu.vercel.app` (production)
 - **Redirect URLs:**
   - `http://localhost:3000/auth/callback`
@@ -425,6 +439,7 @@ In **Supabase Dashboard → Authentication → URL Configuration**:
 
 ```bash
 npm run dev        # Start local dev server at http://localhost:3000
+npm test           # Run unit test suite (rules, state machines, drafts, PDF, AI validator, file magic bytes)
 npm run typecheck  # TypeScript check (tsc --noEmit)
 npm run lint       # ESLint check
 npm run build      # Production build (Turbopack)
@@ -445,6 +460,17 @@ Verifies live connectivity to `POST https://openrouter.ai/api/v1/decisions` usin
 node scripts/smoke-test-openrouter-decider.mjs
 ```
 
+### Synthetic Demo Account Seed
+
+Seeds a dedicated demo account (strictly under RLS — no service-role key required) with a synthetic headphone invoice, 12-month warranty card, confirmed product, reported issue, subscription renewal notice, and pending cancellation reminder:
+
+```bash
+# PowerShell example
+$env:DEMO_EMAIL="demo@example.com"
+$env:DEMO_PASSWORD="<demo-password>"
+node scripts/seed-demo-account.mjs
+```
+
 ### Supabase RLS & Storage Isolation Tests
 
 1. **SQL isolation test:** Run `supabase/tests/rls_isolation_test.sql` in your Supabase SQL Editor against a test project.
@@ -462,6 +488,7 @@ node scripts/verify-supabase-rls.mjs
 ```
 
 Checks verified:
+
 - User A upload to `xtrack-documents` and `documents` insert succeed.
 - Duplicate SHA-256 insert for User A returns PostgreSQL error `23505`.
 - User B cannot read User A's `documents`, `vault_items`, or `profiles`.
@@ -478,7 +505,7 @@ Checks verified:
    - `SUPABASE_ANON_KEY`
    - `OPENROUTER_API_KEY`
    - `OPENROUTER_MODEL` (`perplexity/pplx-decider-v1.3:free`)
-   - *(Optional)* `NEXT_PUBLIC_SITE_URL` (`https://x-track-mu.vercel.app`)
+   - _(Optional)_ `NEXT_PUBLIC_SITE_URL` (`https://x-track-mu.vercel.app`)
 3. **Important:** Vercel does **not** inject newly added environment variables into already-built deployments. After adding or updating any variable, go to **Deployments → `⋯` → Redeploy** on the latest deployment.
 4. Confirm Supabase **Authentication → URL Configuration** includes your production Site URL and `https://<your-domain>/auth/callback`.
 5. This project runs **Next.js 16** with `cacheComponents: true` and `src/proxy.ts` (replacing `middleware.ts`), excluding `.mjs` so `public/pdf.worker.min.mjs` loads cleanly for PDF.js.
@@ -543,12 +570,12 @@ XTrack/
 
 The implemented UI uses a four-colour glassmorphism palette defined in [`src/styles/tokens.css`](./src/styles/tokens.css), with light/dark alpha layers for depth, hairlines, and typography:
 
-| Token | Hex | Role |
-| --- | --- | --- |
-| `--xtrack-primary` | `#157a7a` | Primary teal brand accent |
-| `--xtrack-deep-teal` | `#0b4352` | Deep teal surface tint & gradient stop |
-| `--xtrack-midnight` | `#0f1c38` | Midnight background canvas |
-| `--xtrack-orange` | `#fa932c` | Action highlights, warnings & countdown emphasis |
+| Token                | Hex       | Role                                             |
+| -------------------- | --------- | ------------------------------------------------ |
+| `--xtrack-primary`   | `#157a7a` | Primary teal brand accent                        |
+| `--xtrack-deep-teal` | `#0b4352` | Deep teal surface tint & gradient stop           |
+| `--xtrack-midnight`  | `#0f1c38` | Midnight background canvas                       |
+| `--xtrack-orange`    | `#fa932c` | Action highlights, warnings & countdown emphasis |
 
 ---
 
@@ -573,29 +600,28 @@ The implemented UI uses a four-colour glassmorphism palette defined in [`src/sty
 
 - **OpenRouter `:free` tier rate limits:** The shared `perplexity/pplx-decider-v1.3:free` pool intermittently returns `HTTP 429`. XTrack mitigates this with batched extraction calls, single-shot `/agent` calls, per-user cooldowns, and graceful deterministic/Supabase fallback.
 - **OCR variance:** Poorly lit or low-resolution scans reduce Tesseract.js accuracy; split-screen review, low-resolution/confidence warnings, and manual entry keep data accurate.
-- **Next implementation milestones (from Blueprint §18–19):**
-  1. Deterministic warranty & renewal calculation engine wired into automatic `deadlines` generation.
-  2. Versioned claim & cancellation draft templates with full edit / approve-for-export / export lifecycle.
-  3. Idempotent scheduled reminder processing (e.g., Vercel Schedules) and in-app notification controls.
-  4. Optional future email ingestion (explicit OAuth scopes), manufacturer policy lookup with retrieval timestamps, and approval-gated outbound integrations.
+- **In-memory rate limiter scope:** `/api/ai/agent` cooldown/sliding-window tracking (`src/lib/ai/rate-limiter.ts`) is per server instance; serverless multi-instance deployments complement it with provider-side `429` handling and manual continuation.
+- **Permanent Auth user deletion:** Not exposed in browser code (requires a server-side admin endpoint holding `SUPABASE_SERVICE_ROLE_KEY`).
+- **Scheduled reminders:** Reminders are synced on demand via **Refresh reminders** or agent workflows; automated background cron delivery (e.g., Vercel Schedules) is future work.
 
 ---
 
 ## Technical References & Glossary
 
 Key references consulted in `XTrack_Architecture_Blueprint_v1.1.pdf`:
+
 - **OpenRouter — Perplexity Decider V1.3 & Decisions API** (`POST https://openrouter.ai/api/v1/decisions`, text-only extraction support matrix, fail-closed guidance)
 - **Next.js 16** (App Router, Route Handlers, Cache Components, `src/proxy.ts`)
 - **Supabase** (SSR cookie auth with `@supabase/ssr`, Row Level Security, private Storage buckets & signed URLs)
 - **Vercel** (Deployment & future Vercel Schedules for timezone-aware reminders)
 
-| Term | Definition |
-| --- | --- |
-| **Agent orchestrator** | Application code that selects and executes a bounded playbook using registered, session-scoped tools. |
-| **Evidence span** | Exact `[character_start, character_end]` range within the unchanged source text supporting an extracted field. |
-| **Vault item** | A tracked product or subscription owned by the authenticated user. |
-| **Time-valid warranty** | Whether the current date falls inside the confirmed warranty date range; does not guarantee defect coverage. |
-| **RLS** | PostgreSQL Row Level Security enforcing tenant isolation via `(select auth.uid())`. |
-| **Playbook** | A code-defined workflow sequence mapped from a closed set of classified intents. |
-| **Human approval gate** | Explicit user review required before confirming evidence or exporting any claim/cancellation draft. |
-| **Provenance** | Source document link, text span, extraction method, confidence, and confirmation status for a fact. |
+| Term                    | Definition                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Agent orchestrator**  | Application code that selects and executes a bounded playbook using registered, session-scoped tools.          |
+| **Evidence span**       | Exact `[character_start, character_end]` range within the unchanged source text supporting an extracted field. |
+| **Vault item**          | A tracked product or subscription owned by the authenticated user.                                             |
+| **Time-valid warranty** | Whether the current date falls inside the confirmed warranty date range; does not guarantee defect coverage.   |
+| **RLS**                 | PostgreSQL Row Level Security enforcing tenant isolation via `(select auth.uid())`.                            |
+| **Playbook**            | A code-defined workflow sequence mapped from a closed set of classified intents.                               |
+| **Human approval gate** | Explicit user review required before confirming evidence or exporting any claim/cancellation draft.            |
+| **Provenance**          | Source document link, text span, extraction method, confidence, and confirmation status for a fact.            |

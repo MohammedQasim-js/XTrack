@@ -92,6 +92,7 @@ export const createVaultItemSchema = z.object({
   category: optionalTrimmedString(80),
   amount: z
     .union([z.number(), z.string(), z.null(), z.undefined()])
+    .optional()
     .transform((value) => {
       if (value === null || value === undefined || value === "") return null;
       const num = typeof value === "number" ? value : Number(value);
@@ -112,6 +113,7 @@ export const createVaultItemSchema = z.object({
   purchaseDate: optionalCalendarDate,
   warrantyDurationMonths: z
     .union([z.number(), z.string(), z.null(), z.undefined()])
+    .optional()
     .transform((value) => {
       if (value === null || value === undefined || value === "") return null;
       const num = typeof value === "number" ? value : Number(value);

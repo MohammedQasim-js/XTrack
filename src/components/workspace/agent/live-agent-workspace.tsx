@@ -71,7 +71,7 @@ function EventIcon({ status }: { status: AgentExecutionEvent["status"] }) {
     return (
       <CheckCircle2
         aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-[#5eead4]"
+        className="mt-0.5 size-4 shrink-0 text-xtrack-primary"
       />
     );
   }

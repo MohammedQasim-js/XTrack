@@ -436,7 +436,7 @@ export function LiveDraftsWorkspace({
               {feedback ? (
                 <div className="mb-4 rounded-2xl border border-xtrack-primary/50 bg-xtrack-primary/15 p-4 text-xs">
                   <p className="flex items-center gap-1.5 font-semibold text-ink">
-                    <CheckCircle2 className="size-4 text-[#5eead4]" />
+                    <CheckCircle2 className="size-4 text-xtrack-primary" />
                     {feedback.completed}
                   </p>
                   <p className="mt-1 text-ink-muted">
@@ -592,7 +592,7 @@ export function LiveDraftsWorkspace({
                         type="checkbox"
                         checked={approvalChecked}
                         onChange={(e) => setApprovalChecked(e.target.checked)}
-                        className="mt-0.5 size-4 accent-[#157a7a]"
+                        className="mt-0.5 size-4 accent-xtrack-primary"
                       />
                       <span>
                         I have reviewed this final draft, checked any missing
@@ -635,7 +635,7 @@ export function LiveDraftsWorkspace({
                     </div>
                   </>
                 ) : (
-                  <p className="text-xs text-[#5eead4]">
+                  <p className="text-xs text-xtrack-primary">
                     Approved for export.{" "}
                     {selected.exported_at
                       ? `Last exported ${formatTimestampInTimezone(selected.exported_at, timezone)}.`

@@ -569,7 +569,7 @@ export function VaultItemEditorDialog({
                       confirmEnteredValues: e.target.checked,
                     }))
                   }
-                  className="mt-0.5 size-4 accent-[#157a7a]"
+                  className="mt-0.5 size-4 accent-xtrack-primary"
                 />
                 <span>
                   <strong className="text-ink">
