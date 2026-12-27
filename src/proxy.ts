@@ -13,6 +13,6 @@ export const config = {
      * Note: Server Actions execute as POST requests to their route, so keep
      * workspace and auth routes matched.
      */
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?|mjs)$).*)",
   ],
 };

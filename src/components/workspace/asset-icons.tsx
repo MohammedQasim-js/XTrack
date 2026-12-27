@@ -24,7 +24,6 @@ import {
 
 import type {
   DemoAsset,
-  DocumentType,
   ProductIconKey,
   SubscriptionIconKey,
 } from "@/lib/demo/data";
@@ -49,10 +48,14 @@ export const subscriptionIcons: Record<SubscriptionIconKey, LucideIcon> = {
   newspaper: Newspaper,
 };
 
-export const documentTypeIcons: Record<DocumentType, LucideIcon> = {
+export const documentTypeIcons: Record<string, LucideIcon> = {
+  "purchase-receipt": ReceiptText,
   receipt: ReceiptText,
   warranty: ShieldCheck,
+  "warranty-card": ShieldCheck,
+  "warranty-policy": ShieldCheck,
   "renewal-notice": RefreshCw,
+  "subscription-renewal-notice": RefreshCw,
   invoice: FileText,
   "cancellation-notice": Ban,
   other: File,

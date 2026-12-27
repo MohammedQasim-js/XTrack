@@ -25,7 +25,7 @@ async function DocumentsContent() {
         <WorkspacePageHeader
           eyebrow="Documents"
           title="Every receipt and notice, kept with its source."
-          description="Upload receipts, warranty cards, invoices, and renewal notices to your private xtrack-documents bucket with duplicate SHA-256 protection."
+          description="Upload PDF, JPG, or PNG documents to extract text with PDF.js, run OCR with Tesseract.js when scanned, review evidence snippets, and confirm data before saving to My Vault."
         />
         <LiveDocumentsWorkspace initialDocuments={documents} />
       </PageContainer>

@@ -1,16 +1,22 @@
 "use client";
 
 import {
+  ArrowRight,
   CircleAlert,
   ExternalLink,
   Eye,
+  FileSearch,
   FileText,
   LoaderCircle,
+  Play,
+  RotateCcw,
   Search,
   Trash2,
+  TriangleAlert,
   Upload,
   UploadCloud,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent } from "react";
 
@@ -25,6 +31,15 @@ import {
   type FilterOption,
 } from "@/components/workspace/controls";
 import { WorkspacePanel } from "@/components/workspace/panel";
+import {
+  processDocumentPipeline,
+  type ProcessProgress,
+} from "@/lib/documents/client-processor";
+import {
+  DOCUMENT_CATEGORIES,
+  DOCUMENT_CATEGORY_LABELS,
+  PROCESSING_STATES,
+} from "@/lib/supabase/config";
 import type {
   DocumentProcessingStatus,
   DocumentRow,
@@ -34,43 +49,33 @@ import { formatDate, formatShortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { StatusTone } from "@/types";
 
-const TYPE_LABELS: Record<DocumentTypeValue, string> = {
-  receipt: "Receipt",
-  warranty: "Warranty",
-  "renewal-notice": "Renewal notice",
-  invoice: "Invoice",
-  "cancellation-notice": "Cancellation notice",
-  other: "Other",
-};
-
-const STATUS_META: Record<
+export const PROCESSING_STATUS_META: Record<
   DocumentProcessingStatus,
   { label: string; tone: StatusTone }
 > = {
-  uploaded: { label: "Uploaded", tone: "info" },
-  processing: { label: "Processing", tone: "info" },
-  processed: { label: "Processed", tone: "success" },
-  "needs-review": { label: "Needs review", tone: "warning" },
-  failed: { label: "Failed", tone: "danger" },
+  UPLOADED: { label: "UPLOADED", tone: "neutral" },
+  PROCESSING: { label: "PROCESSING", tone: "info" },
+  EXTRACTED: { label: "EXTRACTED", tone: "info" },
+  NEEDS_REVIEW: { label: "NEEDS_REVIEW", tone: "warning" },
+  CONFIRMED: { label: "CONFIRMED", tone: "success" },
+  OCR_FAILED: { label: "OCR_FAILED", tone: "danger" },
 };
 
-const typeFilterOptions: FilterOption[] = [
-  { value: "all", label: "All document types" },
-  ...(Object.keys(TYPE_LABELS) as DocumentTypeValue[]).map((value) => ({
-    value,
-    label: TYPE_LABELS[value],
-  })),
+const categoryFilterOptions: FilterOption[] = [
+  { value: "all", label: "All categories" },
+  ...DOCUMENT_CATEGORIES.map((c) => ({ value: c.value, label: c.label })),
 ];
 
-const uploadTypeOptions: FilterOption[] = (
-  Object.keys(TYPE_LABELS) as DocumentTypeValue[]
-).map((value) => ({ value, label: TYPE_LABELS[value] }));
+const uploadCategoryOptions: FilterOption[] = DOCUMENT_CATEGORIES.map((c) => ({
+  value: c.value,
+  label: c.label,
+}));
 
 const statusFilterOptions: FilterOption[] = [
-  { value: "all", label: "All statuses" },
-  ...(Object.keys(STATUS_META) as DocumentProcessingStatus[]).map((value) => ({
+  { value: "all", label: "All processing states" },
+  ...PROCESSING_STATES.map((value) => ({
     value,
-    label: STATUS_META[value].label,
+    label: PROCESSING_STATUS_META[value].label,
   })),
 ];
 
@@ -89,13 +94,17 @@ export function LiveDocumentsWorkspace({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [documents, setDocuments] = useState<DocumentRow[]>(initialDocuments);
-  const [uploadType, setUploadType] = useState<DocumentTypeValue>("receipt");
+  const [uploadType, setUploadType] =
+    useState<DocumentTypeValue>("purchase-receipt");
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<{
     tone: "success" | "error";
     text: string;
   } | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ProcessProgress | null>(null);
 
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -116,9 +125,10 @@ export function LiveDocumentsWorkspace({
 
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = documents.filter((doc) => {
+    const label = DOCUMENT_CATEGORY_LABELS[doc.document_type] ?? doc.document_type;
     const matchesQuery =
       !normalizedQuery ||
-      [doc.file_name, TYPE_LABELS[doc.document_type]].some((value) =>
+      [doc.file_name, label, doc.processing_status].some((value) =>
         value.toLowerCase().includes(normalizedQuery),
       );
     const matchesType =
@@ -133,14 +143,56 @@ export function LiveDocumentsWorkspace({
       ? (documents.find((doc) => doc.id === selectedId) ?? null)
       : (filtered[0] ?? null);
 
+  const runProcessing = async (doc: DocumentRow) => {
+    setProcessingId(doc.id);
+    setUploadMessage(null);
+    setDocuments((prev) =>
+      prev.map((row) =>
+        row.id === doc.id ? { ...row, processing_status: "PROCESSING" } : row,
+      ),
+    );
+
+    try {
+      const result = await processDocumentPipeline(doc, setProgress);
+      setDocuments((prev) =>
+        prev.map((row) => (row.id === doc.id ? result.document : row)),
+      );
+      setUploadMessage({
+        tone: "success",
+        text: `Extracted ${result.evidence.length} candidate fields from "${doc.file_name}". Open Review to confirm.`,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === "SESSION_EXPIRED") {
+        router.push("/login?reason=session-expired&next=/documents");
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : "Processing failed.";
+      setDocuments((prev) =>
+        prev.map((row) =>
+          row.id === doc.id
+            ? {
+                ...row,
+                processing_status: "OCR_FAILED",
+                processing_error: message,
+              }
+            : row,
+        ),
+      );
+      setUploadMessage({ tone: "error", text: message });
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (list.length === 0) return;
 
     setUploading(true);
     setUploadMessage(null);
-    let uploadedCount = 0;
-    let lastError: string | null = null;
+    const uploadedDocs: DocumentRow[] = [];
+    const errors: string[] = [];
 
     for (const file of list) {
       const formData = new FormData();
@@ -155,7 +207,6 @@ export function LiveDocumentsWorkspace({
         const body = (await res.json()) as {
           document?: DocumentRow;
           error?: string;
-          code?: string;
         };
 
         if (res.status === 401) {
@@ -164,34 +215,39 @@ export function LiveDocumentsWorkspace({
         }
 
         if (!res.ok || !body.document) {
-          lastError = body.error ?? `Could not upload ${file.name}.`;
+          errors.push(body.error ?? `Could not upload ${file.name}.`);
           continue;
         }
 
         const doc = body.document;
+        uploadedDocs.push(doc);
         setDocuments((prev) => [doc, ...prev]);
         setSelectedId(doc.id);
-        uploadedCount += 1;
       } catch {
-        lastError = `Network error while uploading ${file.name}.`;
+        errors.push(`Network error while uploading ${file.name}.`);
       }
     }
 
     setUploading(false);
-    if (lastError) {
-      setUploadMessage({
-        tone: "error",
-        text:
-          uploadedCount > 0
-            ? `Uploaded ${uploadedCount} file(s). Last issue: ${lastError}`
-            : lastError,
-      });
-    } else {
-      setUploadMessage({
-        tone: "success",
-        text: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? "document" : "documents"} to private storage.`,
-      });
+
+    if (errors.length > 0 && uploadedDocs.length === 0) {
+      setUploadMessage({ tone: "error", text: errors[0] });
+      return;
     }
+
+    if (uploadedDocs.length === 1 && errors.length === 0) {
+      // Automatically run PDF.js / Tesseract.js extraction right after upload persists.
+      await runProcessing(uploadedDocs[0]);
+      return;
+    }
+
+    setUploadMessage({
+      tone: errors.length > 0 ? "error" : "success",
+      text:
+        errors.length > 0
+          ? `Uploaded ${uploadedDocs.length} document(s). Error: ${errors[0]}`
+          : `Uploaded ${uploadedDocs.length} documents with status UPLOADED. Select any document to process.`,
+    });
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -261,7 +317,7 @@ export function LiveDocumentsWorkspace({
   };
 
   const SelectedIcon = selected
-    ? documentTypeIcons[selected.document_type]
+    ? (documentTypeIcons[selected.document_type] ?? FileText)
     : FileText;
   const activePreview =
     selected && previewUrl?.id === selected.id ? previewUrl : null;
@@ -292,32 +348,34 @@ export function LiveDocumentsWorkspace({
             </span>
             <div className="min-w-0">
               <h2 id="upload-title" className="xt-heading-3">
-                Upload documents
+                Upload & extract documents
               </h2>
               <p className="xt-caption mt-1 text-ink-muted">
-                Files are stored in the private `xtrack-documents` bucket under
-                your user ID and checked for duplicates with SHA-256.
+                Validated by extension, file signature, size, PDF page count,
+                and image dimensions. Duplicates are blocked per account via
+                SHA-256.
               </p>
               <p className="xt-caption mt-1 text-ink-subtle">
-                PDF, PNG, JPG, HEIC, or WEBP · up to 10 MB each
+                Supported formats: PDF, JPG, PNG · up to 10 MB · max 25 PDF pages
               </p>
             </div>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-end">
             <FilterSelect
-              label="Document type"
+              label="Document category"
               value={uploadType}
               onChange={(val) => setUploadType(val as DocumentTypeValue)}
-              options={uploadTypeOptions}
-              className="w-full sm:w-44"
+              options={uploadCategoryOptions}
+              className="w-full sm:w-56"
             />
             <label
               htmlFor="document-upload"
-              aria-disabled={uploading || undefined}
+              aria-disabled={uploading || processingId !== null || undefined}
               className={cn(
                 "xt-button xt-button-primary min-h-11 cursor-pointer px-5 text-sm",
-                uploading && "pointer-events-none opacity-60",
+                (uploading || processingId !== null) &&
+                  "pointer-events-none opacity-60",
               )}
             >
               {uploading ? (
@@ -335,8 +393,8 @@ export function LiveDocumentsWorkspace({
               id="document-upload"
               type="file"
               multiple
-              disabled={uploading}
-              accept=".pdf,.png,.jpg,.jpeg,.heic,.webp,application/pdf,image/*"
+              disabled={uploading || processingId !== null}
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
               className="sr-only"
               onChange={(event) => {
                 if (event.target.files) void uploadFiles(event.target.files);
@@ -345,6 +403,25 @@ export function LiveDocumentsWorkspace({
             />
           </div>
         </div>
+
+        {processingId && progress ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 flex items-center gap-3 rounded-2xl border border-xtrack-primary/50 bg-xtrack-primary/15 px-4 py-3 text-sm text-ink"
+          >
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-4 shrink-0 animate-spin text-xtrack-orange"
+            />
+            <span className="min-w-0 flex-1">{progress.message}</span>
+            {typeof progress.progress === "number" ? (
+              <span className="xt-tabular text-xs font-semibold text-xtrack-orange">
+                {progress.progress}%
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
         {uploadMessage ? (
           <div
@@ -370,7 +447,7 @@ export function LiveDocumentsWorkspace({
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <WorkspacePanel
           title="Documents"
-          description="Your private receipts, warranty cards, invoices, and notices."
+          description="Click any document to inspect details or open split-screen review."
           icon={FileText}
           action={
             <StatusBadge tone="info">
@@ -382,19 +459,19 @@ export function LiveDocumentsWorkspace({
           <div className="space-y-3">
             <SearchField
               label="Search documents"
-              placeholder="Search file name or type…"
+              placeholder="Search file name, category, or status…"
               value={query}
               onChange={setQuery}
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <FilterSelect
-                label="Document type"
+                label="Category"
                 value={typeFilter}
                 onChange={setTypeFilter}
-                options={typeFilterOptions}
+                options={categoryFilterOptions}
               />
               <FilterSelect
-                label="Processing status"
+                label="Processing state"
                 value={statusFilter}
                 onChange={setStatusFilter}
                 options={statusFilterOptions}
@@ -413,7 +490,7 @@ export function LiveDocumentsWorkspace({
                 }
                 description={
                   documents.length === 0
-                    ? "Drop a PDF or image above to store it privately in Supabase Storage."
+                    ? "Drop a PDF, JPG, or PNG above to extract text, run OCR if scanned, and track every fact with evidence."
                     : "Reset your search or filters to view all uploaded documents."
                 }
                 action={
@@ -434,9 +511,11 @@ export function LiveDocumentsWorkspace({
             ) : (
               <ul className="space-y-2">
                 {filtered.map((doc) => {
-                  const Icon = documentTypeIcons[doc.document_type];
+                  const Icon = documentTypeIcons[doc.document_type] ?? FileText;
                   const isSelected = selected?.id === doc.id;
-                  const meta = STATUS_META[doc.processing_status];
+                  const meta =
+                    PROCESSING_STATUS_META[doc.processing_status] ??
+                    PROCESSING_STATUS_META.UPLOADED;
                   return (
                     <li key={doc.id}>
                       <button
@@ -467,10 +546,14 @@ export function LiveDocumentsWorkspace({
                           </span>
                           <span className="xt-caption mt-0.5 block text-ink-muted">
                             {formatBytes(doc.size_bytes)}
+                            {doc.page_count
+                              ? ` · ${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"}`
+                              : ""}
                           </span>
                           <span className="mt-2 flex flex-wrap items-center gap-2">
                             <StatusBadge tone="neutral">
-                              {TYPE_LABELS[doc.document_type]}
+                              {DOCUMENT_CATEGORY_LABELS[doc.document_type] ??
+                                doc.document_type}
                             </StatusBadge>
                             <StatusBadge tone={meta.tone} dot>
                               {meta.label}
@@ -488,9 +571,9 @@ export function LiveDocumentsWorkspace({
 
         <div className="min-w-0 xl:sticky xl:top-28 xl:self-start">
           <WorkspacePanel
-            title="Document preview"
-            description="Private signed preview links expire after 60 seconds."
-            icon={Eye}
+            title="Document summary"
+            description="Open split-screen review to verify extracted fields and evidence."
+            icon={FileSearch}
             action={<StatusBadge tone="info">Private bucket</StatusBadge>}
           >
             {!selected ? (
@@ -503,8 +586,7 @@ export function LiveDocumentsWorkspace({
                   Select a document
                 </p>
                 <p className="xt-caption mt-1 text-ink-muted">
-                  Choose an uploaded document on the left to inspect its details
-                  or request a temporary signed preview link.
+                  Select an item from the list to preview, process, or review.
                 </p>
               </div>
             ) : (
@@ -516,25 +598,25 @@ export function LiveDocumentsWorkspace({
                       <img
                         src={activePreview.url}
                         alt={selected.file_name}
-                        className="max-h-72 w-full object-contain"
+                        className="max-h-60 w-full object-contain"
                       />
                     ) : (
                       <iframe
                         src={activePreview.url}
                         title={selected.file_name}
-                        className="h-72 w-full bg-white"
+                        className="h-60 w-full bg-white"
                       />
                     )}
                   </div>
                 ) : (
-                  <div className="flex aspect-[4/3] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-xtrack-deep-teal/20 p-6 text-center">
-                    <span className="inline-flex size-14 items-center justify-center rounded-2xl border border-line bg-xtrack-midnight/60 text-xtrack-orange">
-                      <SelectedIcon aria-hidden="true" className="size-6" />
+                  <div className="flex aspect-[16/9] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-xtrack-deep-teal/20 p-5 text-center">
+                    <span className="inline-flex size-12 items-center justify-center rounded-2xl border border-line bg-xtrack-midnight/60 text-xtrack-orange">
+                      <SelectedIcon aria-hidden="true" className="size-5" />
                     </span>
-                    <p className="text-sm font-semibold text-ink">
+                    <p className="truncate max-w-full text-sm font-semibold text-ink">
                       {selected.file_name}
                     </p>
-                    <PrimaryButton
+                    <SecondaryButton
                       size="sm"
                       disabled={previewLoading}
                       icon={
@@ -546,10 +628,8 @@ export function LiveDocumentsWorkspace({
                       }
                       onClick={() => void loadSignedPreview(selected)}
                     >
-                      {previewLoading
-                        ? "Creating signed link…"
-                        : "Load private preview"}
-                    </PrimaryButton>
+                      {previewLoading ? "Creating link…" : "Quick preview"}
+                    </SecondaryButton>
                     {previewError ? (
                       <p role="alert" className="xt-caption text-xtrack-orange">
                         {previewError}
@@ -558,22 +638,58 @@ export function LiveDocumentsWorkspace({
                   </div>
                 )}
 
+                {selected.quality_warning ? (
+                  <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-xtrack-orange/40 bg-xtrack-orange/10 px-3.5 py-3 text-xs text-ink">
+                    <TriangleAlert
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
+                    />
+                    <span>{selected.quality_warning}</span>
+                  </div>
+                ) : null}
+
+                {selected.processing_error ? (
+                  <div
+                    role="alert"
+                    className="mt-4 flex items-start gap-2.5 rounded-2xl border border-xtrack-orange/50 bg-xtrack-orange/15 px-3.5 py-3 text-xs text-ink"
+                  >
+                    <CircleAlert
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-xtrack-orange"
+                    />
+                    <span>{selected.processing_error}</span>
+                  </div>
+                ) : null}
+
                 <dl className="mt-4 divide-y divide-line border-y border-line text-sm">
                   <div className="flex justify-between gap-4 py-2.5">
-                    <dt className="xt-caption text-ink-subtle">Type</dt>
+                    <dt className="xt-caption text-ink-subtle">Category</dt>
                     <dd className="font-medium text-ink">
-                      {TYPE_LABELS[selected.document_type]}
+                      {DOCUMENT_CATEGORY_LABELS[selected.document_type] ??
+                        selected.document_type}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4 py-2.5">
                     <dt className="xt-caption text-ink-subtle">Status</dt>
                     <dd>
                       <StatusBadge
-                        tone={STATUS_META[selected.processing_status].tone}
+                        tone={
+                          PROCESSING_STATUS_META[selected.processing_status]
+                            ?.tone ?? "neutral"
+                        }
                         dot
                       >
-                        {STATUS_META[selected.processing_status].label}
+                        {selected.processing_status}
                       </StatusBadge>
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="xt-caption text-ink-subtle">Extraction</dt>
+                    <dd className="text-ink">
+                      {selected.extraction_method ?? "Not run yet"}
+                      {selected.ocr_confidence !== null
+                        ? ` (${Math.round(selected.ocr_confidence)}%)`
+                        : ""}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4 py-2.5">
@@ -590,26 +706,65 @@ export function LiveDocumentsWorkspace({
                   </div>
                 </dl>
 
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {activePreview ? (
+                <div className="mt-4 flex flex-col gap-2.5">
+                  <PrimaryButton
+                    href={`/documents/${selected.id}`}
+                    icon={<ArrowRight />}
+                    iconPosition="right"
+                    fullWidth
+                  >
+                    Open split-screen review
+                  </PrimaryButton>
+
+                  <div className="flex flex-wrap gap-2">
                     <SecondaryButton
                       size="sm"
-                      href={activePreview.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      icon={<ExternalLink />}
+                      disabled={processingId !== null}
+                      icon={
+                        selected.processing_status === "UPLOADED" ? (
+                          <Play />
+                        ) : (
+                          <RotateCcw />
+                        )
+                      }
+                      onClick={() => void runProcessing(selected)}
                     >
-                      Open in tab
+                      {processingId === selected.id
+                        ? "Processing…"
+                        : selected.processing_status === "UPLOADED"
+                          ? "Run extraction"
+                          : "Retry processing"}
                     </SecondaryButton>
-                  ) : null}
-                  <SecondaryButton
-                    size="sm"
-                    icon={<Trash2 />}
-                    onClick={() => setPendingDelete(selected)}
-                    className="border-xtrack-orange/40 text-xtrack-orange"
+
+                    {activePreview ? (
+                      <SecondaryButton
+                        size="sm"
+                        href={activePreview.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        icon={<ExternalLink />}
+                      >
+                        Open file
+                      </SecondaryButton>
+                    ) : null}
+
+                    <SecondaryButton
+                      size="sm"
+                      icon={<Trash2 />}
+                      onClick={() => setPendingDelete(selected)}
+                      className="border-xtrack-orange/40 text-xtrack-orange"
+                    >
+                      Delete
+                    </SecondaryButton>
+                  </div>
+
+                  <Link
+                    href={`/documents/${selected.id}`}
+                    className="xt-caption text-center text-ink-subtle hover:text-ink"
                   >
-                    Delete
-                  </SecondaryButton>
+                    Inspect page preview, zoom controls, evidence snippets &
+                    confirmation
+                  </Link>
                 </div>
               </>
             )}

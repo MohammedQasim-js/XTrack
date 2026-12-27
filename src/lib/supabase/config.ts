@@ -1,20 +1,62 @@
 /**
- * Shared Supabase configuration and constants.
+ * Shared Supabase configuration and document ingestion constants.
  * Only public (anon) values are read here; privileged keys are never exposed.
  */
 export const SUPABASE_DOCUMENTS_BUCKET = "xtrack-documents";
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_PDF_PAGES = 25;
+export const MIN_IMAGE_DIMENSION = 100;
+export const MAX_IMAGE_DIMENSION = 12000;
+export const LOW_RES_IMAGE_WIDTH = 650;
+export const LOW_OCR_CONFIDENCE = 60;
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   "application/pdf",
-  "image/png",
   "image/jpeg",
-  "image/heic",
-  "image/webp",
+  "image/png",
+] as const;
+
+export const ALLOWED_DOCUMENT_EXTENSIONS = [
+  ".pdf",
+  ".jpg",
+  ".jpeg",
+  ".png",
 ] as const;
 
 export type AllowedDocumentMimeType =
   (typeof ALLOWED_DOCUMENT_MIME_TYPES)[number];
+
+export const DOCUMENT_CATEGORIES = [
+  { value: "purchase-receipt", label: "Purchase receipt" },
+  { value: "invoice", label: "Invoice" },
+  { value: "warranty-card", label: "Warranty card" },
+  { value: "warranty-policy", label: "Warranty policy" },
+  { value: "subscription-renewal-notice", label: "Subscription renewal notice" },
+  { value: "other", label: "Other" },
+] as const;
+
+export type DocumentCategoryValue =
+  (typeof DOCUMENT_CATEGORIES)[number]["value"];
+
+export const DOCUMENT_CATEGORY_LABELS: Record<DocumentCategoryValue, string> = {
+  "purchase-receipt": "Purchase receipt",
+  invoice: "Invoice",
+  "warranty-card": "Warranty card",
+  "warranty-policy": "Warranty policy",
+  "subscription-renewal-notice": "Subscription renewal notice",
+  other: "Other",
+};
+
+export const PROCESSING_STATES = [
+  "UPLOADED",
+  "PROCESSING",
+  "EXTRACTED",
+  "NEEDS_REVIEW",
+  "CONFIRMED",
+  "OCR_FAILED",
+] as const;
+
+export type ProcessingStateValue = (typeof PROCESSING_STATES)[number];
 
 export function getSupabasePublicEnv(): {
   url: string;
@@ -44,7 +86,11 @@ export function sanitizeNextPath(
 ): string {
   if (!candidate || typeof candidate !== "string") return fallback;
   const trimmed = candidate.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\")
+  ) {
     return fallback;
   }
   return trimmed;
@@ -66,7 +112,6 @@ export function sanitizeFileName(rawName: string): string {
     return "document";
   }
 
-  // Cap length while preserving file extension.
   if (cleaned.length <= 120) return cleaned;
   const dot = cleaned.lastIndexOf(".");
   if (dot > 0 && cleaned.length - dot <= 12) {

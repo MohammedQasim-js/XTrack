@@ -1,6 +1,7 @@
 /**
- * Hand-maintained TypeScript database schema matching
- * supabase/migrations/20261227000001_initial_xtrack_schema.sql.
+ * Hand-maintained TypeScript database schema matching:
+ * - supabase/migrations/20261227000001_initial_xtrack_schema.sql
+ * - supabase/migrations/20261227000002_document_ingestion_pipeline.sql
  *
  * Replace or regenerate with `supabase gen types typescript` once linked to a
  * live Supabase project.
@@ -14,19 +15,32 @@ export type Json =
   | Json[];
 
 export type DocumentTypeValue =
-  | "receipt"
-  | "warranty"
-  | "renewal-notice"
+  | "purchase-receipt"
   | "invoice"
-  | "cancellation-notice"
+  | "warranty-card"
+  | "warranty-policy"
+  | "subscription-renewal-notice"
   | "other";
 
 export type DocumentProcessingStatus =
-  | "uploaded"
-  | "processing"
-  | "processed"
-  | "needs-review"
-  | "failed";
+  | "UPLOADED"
+  | "PROCESSING"
+  | "EXTRACTED"
+  | "NEEDS_REVIEW"
+  | "CONFIRMED"
+  | "OCR_FAILED";
+
+export type ExtractionMethodValue =
+  | "pdf-text"
+  | "pdf-ocr"
+  | "image-ocr"
+  | "mixed";
+
+export type EvidenceExtractionMethodValue =
+  | "pdf-text"
+  | "pdf-ocr"
+  | "image-ocr"
+  | "manual";
 
 export type VaultItemType = "product" | "subscription";
 
@@ -115,6 +129,13 @@ export type DocumentRow = {
   processing_status: DocumentProcessingStatus;
   extracted_text: string | null;
   page_count: number | null;
+  extraction_method: ExtractionMethodValue | null;
+  ocr_confidence: number | null;
+  quality_warning: string | null;
+  processing_error: string | null;
+  processing_metadata: { [key: string]: Json | undefined };
+  image_width: number | null;
+  image_height: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -155,6 +176,10 @@ export type EvidenceRow = {
   confidence: number | null;
   review_status: EvidenceReviewStatus;
   extraction_model: string | null;
+  extraction_method: EvidenceExtractionMethodValue | null;
+  is_ambiguous: boolean;
+  clarification_prompt: string | null;
+  clarification_options: string[] | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
   created_at: string;
@@ -253,6 +278,13 @@ export interface Database {
           processing_status?: DocumentProcessingStatus;
           extracted_text?: string | null;
           page_count?: number | null;
+          extraction_method?: ExtractionMethodValue | null;
+          ocr_confidence?: number | null;
+          quality_warning?: string | null;
+          processing_error?: string | null;
+          processing_metadata?: { [key: string]: Json | undefined };
+          image_width?: number | null;
+          image_height?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -261,6 +293,13 @@ export interface Database {
           processing_status?: DocumentProcessingStatus;
           extracted_text?: string | null;
           page_count?: number | null;
+          extraction_method?: ExtractionMethodValue | null;
+          ocr_confidence?: number | null;
+          quality_warning?: string | null;
+          processing_error?: string | null;
+          processing_metadata?: { [key: string]: Json | undefined };
+          image_width?: number | null;
+          image_height?: number | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -331,6 +370,10 @@ export interface Database {
           confidence?: number | null;
           review_status?: EvidenceReviewStatus;
           extraction_model?: string | null;
+          extraction_method?: EvidenceExtractionMethodValue | null;
+          is_ambiguous?: boolean;
+          clarification_prompt?: string | null;
+          clarification_options?: string[] | null;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
           created_at?: string;
@@ -347,6 +390,10 @@ export interface Database {
           confidence?: number | null;
           review_status?: EvidenceReviewStatus;
           extraction_model?: string | null;
+          extraction_method?: EvidenceExtractionMethodValue | null;
+          is_ambiguous?: boolean;
+          clarification_prompt?: string | null;
+          clarification_options?: string[] | null;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
           updated_at?: string;
