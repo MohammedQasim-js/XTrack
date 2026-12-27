@@ -1,0 +1,103 @@
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--xtrack-midnight);
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+    background-color: var(--xtrack-midnight);
+    color: var(--xtrack-text);
+    font-family:
+      var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgb(var(--xtrack-orange-rgb) / 0.35);
+    color: rgb(var(--xtrack-light));
+  }
+
+  :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--xtrack-orange);
+    outline-offset: 3px;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Fixed atmosphere behind every route. It gives glass surfaces depth. */
+.xt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      60rem 42rem at 8% -10%,
+      rgb(var(--xtrack-primary-rgb) / 0.46),
+      transparent 62%
+    ),
+    radial-gradient(
+      44rem 32rem at 96% 4%,
+      rgb(var(--xtrack-orange-rgb) / 0.13),
+      transparent 64%
+    ),
+    radial-gradient(
+      70rem 48rem at 50% 112%,
+      rgb(var(--xtrack-deep-teal-rgb) / 0.66),
+      transparent 66%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(var(--xtrack-midnight-rgb)) 0%,
+      rgb(var(--xtrack-midnight-rgb)) 100%
+    );
+}
+
+.xt-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgb(var(--xtrack-light) / 0.035) 1px, transparent 1px),
+    linear-gradient(
+      90deg,
+      rgb(var(--xtrack-light) / 0.035) 1px,
+      transparent 1px
+    );
+  background-size: 72px 72px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 18%,
+    black 8%,
+    transparent 76%
+  );
+  mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 18%,
+    black 8%,
+    transparent 76%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

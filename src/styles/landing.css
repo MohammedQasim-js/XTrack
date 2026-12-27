@@ -1,0 +1,108 @@
+/*
+ * Landing-only composition helpers.
+ * Everything here builds on the tokens, glass and typography layers.
+ */
+@layer components {
+  .xt-hero-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.7rem, 6.1vw, 5.25rem);
+    font-weight: 700;
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+  }
+
+  .xt-story-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.05rem, 4.3vw, 3.85rem);
+    font-weight: 700;
+    line-height: 1.03;
+    letter-spacing: -0.04em;
+  }
+
+  .xt-agent-title {
+    font-family: var(--font-display);
+    font-size: clamp(1.85rem, 3.2vw, 3rem);
+    font-weight: 700;
+    line-height: 1.03;
+    letter-spacing: -0.04em;
+  }
+
+  .xt-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Soft line grid used behind story stages. */
+  .xt-stage-grid {
+    background-image:
+      linear-gradient(rgb(var(--xtrack-light) / 0.05) 1px, transparent 1px),
+      linear-gradient(
+        90deg,
+        rgb(var(--xtrack-light) / 0.05) 1px,
+        transparent 1px
+      );
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(
+      ellipse at center,
+      black 12%,
+      transparent 72%
+    );
+    mask-image: radial-gradient(ellipse at center, black 12%, transparent 72%);
+  }
+
+  /* Thin orbit rings for hero and final CTA. */
+  .xt-orbit-ring {
+    position: absolute;
+    border-radius: 9999px;
+    border: 1px solid rgb(var(--xtrack-light) / 0.08);
+  }
+
+  .xt-orbit-dashed {
+    border-style: dashed;
+    border-color: rgb(var(--xtrack-light) / 0.12);
+  }
+
+  .xt-orbit-dot {
+    position: absolute;
+    top: -0.2rem;
+    left: 50%;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin-left: -0.2rem;
+    border-radius: 9999px;
+    background-color: var(--xtrack-orange);
+    box-shadow: 0 0 14px rgb(var(--xtrack-orange-rgb) / 0.8);
+  }
+
+  .xt-orbit-spin {
+    animation: xt-orbit-spin 64s linear infinite;
+  }
+
+  /* Solution convergence stage. Cards sit at the centre and Motion moves
+     them in from offsets measured in container units. */
+  .xt-converge-stage {
+    position: relative;
+    container-type: size;
+  }
+
+  .xt-converge-card {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+  }
+
+  /* Faint horizontal fade used at the edge of scrollable mock rows. */
+  .xt-fade-bottom {
+    -webkit-mask-image: linear-gradient(180deg, black 62%, transparent 100%);
+    mask-image: linear-gradient(180deg, black 62%, transparent 100%);
+  }
+}
+
+@keyframes xt-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

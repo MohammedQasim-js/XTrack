@@ -1,0 +1,55 @@
+/*
+ * XTrack design tokens.
+ * The four brand values below are the only base colours in the system.
+ * Light and shade are used at low alpha for text, hairlines, and depth.
+ */
+:root {
+  --xtrack-primary: #157a7a;
+  --xtrack-deep-teal: #0b4352;
+  --xtrack-midnight: #0f1c38;
+  --xtrack-orange: #fa932c;
+
+  --xtrack-primary-rgb: 21 122 122;
+  --xtrack-deep-teal-rgb: 11 67 82;
+  --xtrack-midnight-rgb: 15 28 56;
+  --xtrack-orange-rgb: 250 147 44;
+
+  --xtrack-light: 255 255 255;
+  --xtrack-dark: 3 8 18;
+
+  --xtrack-text: rgb(var(--xtrack-light) / 0.94);
+  --xtrack-text-muted: rgb(var(--xtrack-light) / 0.7);
+  --xtrack-text-subtle: rgb(var(--xtrack-light) / 0.52);
+  --xtrack-line: rgb(var(--xtrack-light) / 0.12);
+  --xtrack-line-strong: rgb(var(--xtrack-light) / 0.22);
+
+  --xtrack-glass-blur: 22px;
+  --xtrack-glass-blur-strong: 32px;
+
+  --xtrack-radius-sm: 0.75rem;
+  --xtrack-radius-md: 1rem;
+  --xtrack-radius-lg: 1.5rem;
+  --xtrack-radius-xl: 2rem;
+
+  --xtrack-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@theme inline {
+  --color-xtrack-primary: var(--xtrack-primary);
+  --color-xtrack-deep-teal: var(--xtrack-deep-teal);
+  --color-xtrack-midnight: var(--xtrack-midnight);
+  --color-xtrack-orange: var(--xtrack-orange);
+
+  --color-ink: var(--xtrack-text);
+  --color-ink-muted: var(--xtrack-text-muted);
+  --color-ink-subtle: var(--xtrack-text-subtle);
+  --color-line: var(--xtrack-line);
+  --color-line-strong: var(--xtrack-line-strong);
+
+  --font-sans:
+    var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-display:
+    var(--font-manrope), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+}
