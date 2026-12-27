@@ -36,6 +36,28 @@ export interface ExtractionResult {
   providerName: string;
   fields: Record<CandidateFieldName, string | null>;
   evidence: ExtractedFieldCandidate[];
+  aiMetadata?: {
+    enabled: boolean;
+    model: string | null;
+    requestId: string | null;
+    extractionSupported: boolean | null;
+    fallbackUsed: boolean;
+    fallbackReason?: string;
+    classification?: {
+      status: "classified" | "unanswered";
+      deciderCategory: string | null;
+      dbCategory: string | null;
+      confidence: number | null;
+      probabilities: Record<string, number> | null;
+    };
+    evidenceAssessment?: {
+      mentionsWarranty: { answered: boolean; probabilityTrue: number | null };
+      hasClearRenewalDate: { answered: boolean; probabilityTrue: number | null };
+      evidenceSufficient: { answered: boolean; probabilityTrue: number | null };
+      /** Ordered review-triage rubric ONLY — never claim eligibility/success probability. */
+      reviewTriageScore: { answered: boolean; score: number | null };
+    };
+  };
 }
 
 export interface ExtractionProvider {

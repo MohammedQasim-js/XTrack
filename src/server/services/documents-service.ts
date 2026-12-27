@@ -467,6 +467,9 @@ export async function completeDocumentProcessing(
       confidence: p.confidence ?? null,
     })),
     extracted_field_count: extraction.evidence.length,
+    ...(extraction.aiMetadata
+      ? { ai_assessment: extraction.aiMetadata as unknown as Json }
+      : {}),
   });
   metadata = appendStateHistory(metadata, "NEEDS_REVIEW");
 

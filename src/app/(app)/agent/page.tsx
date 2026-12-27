@@ -4,12 +4,13 @@ import { Suspense } from "react";
 
 import { SecondaryButton } from "@/components/ui/button";
 import { PageContainer } from "@/components/ui/page-container";
-import { AgentWorkspace } from "@/components/workspace/agent/agent-workspace";
+import { LiveAgentWorkspace } from "@/components/workspace/agent/live-agent-workspace";
 import { WorkspacePageHeader } from "@/components/workspace/page-header";
 import {
   WorkspaceSkeleton,
   WorkspaceStateGate,
 } from "@/components/workspace/preview-state";
+import { isOpenRouterConfigured } from "@/lib/ai/openrouter-client";
 import { requireUser } from "@/lib/supabase/auth";
 import { listAgentRuns } from "@/server/services/workspace-records-service";
 
@@ -18,9 +19,8 @@ export const metadata: Metadata = {
 };
 
 async function AgentContent() {
-  // Enforce verified session before reading persisted agent_runs.
   await requireUser("/agent");
-  await listAgentRuns();
+  const runs = await listAgentRuns();
 
   return (
     <WorkspaceStateGate>
@@ -28,14 +28,17 @@ async function AgentContent() {
         <WorkspacePageHeader
           eyebrow="AI Agent"
           title="Evidence-first help, never guesswork."
-          description="Protected by your verified session. No AI model or tool runner is connected yet; prompts stay local in this tab."
+          description="Perplexity Decider V1.3 classifies your intent with strict rate-limit controls, then XTrack runs real RLS-scoped lookups against your vault, documents, and deadlines."
           actions={
             <SecondaryButton href="/drafts" icon={<FilePenLine />}>
               Open Draft Center
             </SecondaryButton>
           }
         />
-        <AgentWorkspace />
+        <LiveAgentWorkspace
+          aiConfigured={isOpenRouterConfigured()}
+          initialRuns={runs}
+        />
       </PageContainer>
     </WorkspaceStateGate>
   );
